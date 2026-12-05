@@ -907,6 +907,12 @@ sigenergy_backend: sigenergy2mqtt
 | `grid_import_power` | `sensor.sigen_0_grid_sensor_import_power` |
 | `grid_export_power` | `sensor.sigen_0_grid_sensor_export_power` |
 | `phase_mode` | `switch.sigen_0_plant_independent_phase_power_control` |
+| `ess_charge_limit` | `number.sigen_0_plant_max_charging_limit` |
+| `ess_discharge_limit` | `number.sigen_0_plant_max_discharging_limit` |
+| `pv_power_limit` | `number.sigen_0_plant_pv_max_power_limit` |
+| `power_limits_switch` | `switch.sigen_0_plant_remote_ems_power_limit_global_enable` |
+| `remote_ems` | `switch.sigen_0_plant_remote_ems` |
+| `grid_export_limit`, `grid_import_limit` | `number.sigen_0_plant_grid_max_export_limit`, `…_grid_max_import_limit` |
 | `grid_voltage` | none (the phases' average voltage) |
 | `grid_phase_a_voltage`, `…_b_…`, `…_c_…` | `sensor.sigen_0_inverter_1_phase_a_voltage`, `…_b_…`, `…_c_…` |
 | `grid_phase_a_current`, `…_b_…`, `…_c_…` | `sensor.sigen_0_inverter_1_phase_a_current`, `…_b_…`, `…_c_…` |
@@ -985,6 +991,16 @@ mySigen knows each battery module. Two integrations bring those readings into Ho
 With either one, tap the SigenStor in the photo. The dialog shows the stack: the inverter, the DC charger, then each module filled to its charge level. Without them, the photo isn't clickable.
 
 Above the stack, a line shows the solar, battery and grid power.
+
+Below it, a second line shows the battery and PV limits in force, e.g. **In force: Charge limit 5.00 kW · Discharge limit 500 W**.
+
+- A limit is in force while **Apply ESS and PV limits in all EMS modes** (Modbus protocol V2.10) or Remote EMS is on.
+- Only limits with a value show. A cleared limit has none.
+- The line shows the stored limits. Whether the firmware enforces each one isn't confirmed yet (see Sigenergy ESS 2.1.0's notes).
+- A gauge shows beside SigenStor's power (charge and discharge limits) and SOLAR's (PV limit) while a limit is in force. It's green, and turns amber once the power reaches the limit (within 3 % or 50 W). Hover over it for the limits.
+- A gauge also shows beside GRID's power when it reaches the grid export or import limit, in amber. Those limits apply in every EMS mode.
+- Tapping SOLAR, SigenStor or GRID shows the same in its dialog, e.g. **Grid export limit 5.00 kW (reached)** or **Charge limit 2.50 kW**.
+- Both integrations create these entities disabled. Enable the plant's **ESS maximum charging power limit**, **ESS maximum discharging power limit**, **PV maximum power limit**, **Apply ESS and PV limits in all EMS modes** and **Remote EMS** entities. For the GRID gauge, enable **Grid export power limit** and **Grid import power limit**.
 
 Beside each module:
 
@@ -1076,6 +1092,12 @@ Units:
 | `grid_import_power` | `sensor.sigen_plant_grid_import_power` | GRID value and status, wire, chart. Positive while importing. |
 | `grid_export_power` | `sensor.sigen_plant_grid_export_power` | GRID value and status, wire, chart. Positive while exporting. |
 | `phase_mode` | `switch.sigen_plant_independent_phase_power_control` | Phase power mode line under GRID |
+| `ess_charge_limit` | `number.sigen_plant_ess_maximum_charging_power_limit`, fallback `number.sigen_plant_ess_max_charging_limit` | The battery charge limit, beside SigenStor and in the battery modules dialog while limits are in force (see [Battery modules](#battery-modules)). Disabled by default in the Sigenergy integration. |
+| `ess_discharge_limit` | `number.sigen_plant_ess_maximum_discharging_power_limit`, fallback `number.sigen_plant_ess_max_discharging_limit` | The battery discharge limit, likewise. |
+| `pv_power_limit` | `number.sigen_plant_pv_maximum_power_limit`, fallback `number.sigen_plant_pv_max_power_limit` | The PV limit, likewise. |
+| `power_limits_switch` | `switch.sigen_plant_apply_ess_and_pv_limits_in_all_ems_modes` | On: the limits are in force (Modbus V2.10). Disabled by default in the Sigenergy integration. |
+| `remote_ems` | `switch.sigen_plant_remote_ems_controlled_by_home_assistant` | On: the limits are in force. |
+| `grid_export_limit`, `grid_import_limit` | `number.sigen_plant_grid_export_power_limit`, `…_grid_import_power_limit`; fallback `number.sigen_plant_grid_export_limitation`, `…_grid_import_limitation` | An amber gauge beside GRID while the grid export or import reaches its limit. Disabled by default in the Sigenergy integration. |
 | `grid_voltage` | none (the phases' average voltage) | Value beside GRID with `show_grid_voltage` |
 | `grid_phase_a_voltage`, `grid_phase_b_voltage`, `grid_phase_c_voltage` | `sensor.sigen_inverter_phase_a_voltage`, `…_b_…`, `…_c_…` | The inverter's voltage on each phase, in the grid details. Also phase detection and the GRID voltage. Disabled by default in the Sigenergy integration. |
 | `grid_phase_a_current`, `grid_phase_b_current`, `grid_phase_c_current` | `sensor.sigen_inverter_phase_a_current`, `…_b_…`, `…_c_…` | The inverter's current on each phase, in the grid details. With the voltage, it gives the apparent power. Disabled by default in the Sigenergy integration. |

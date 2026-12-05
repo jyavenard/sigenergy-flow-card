@@ -90,6 +90,16 @@ const DEFAULT_ENTITIES = {
     grid_import_power: ['sensor.sigen_plant_grid_import_power'],
     grid_export_power: ['sensor.sigen_plant_grid_export_power'],
     phase_mode: ['switch.sigen_plant_independent_phase_power_control'],
+    // Battery modules dialog: the stored battery and PV limits, in force while power_limits_switch (Modbus V2.10) or
+    // Remote EMS is on (all disabled by default).
+    ess_charge_limit: ['number.sigen_plant_ess_maximum_charging_power_limit', 'number.sigen_plant_ess_max_charging_limit'],
+    ess_discharge_limit: ['number.sigen_plant_ess_maximum_discharging_power_limit', 'number.sigen_plant_ess_max_discharging_limit'],
+    pv_power_limit: ['number.sigen_plant_pv_maximum_power_limit', 'number.sigen_plant_pv_max_power_limit'],
+    power_limits_switch: ['switch.sigen_plant_apply_ess_and_pv_limits_in_all_ems_modes'],
+    remote_ems: ['switch.sigen_plant_remote_ems_controlled_by_home_assistant'],
+    // The grid export and import limits, in force in every EMS mode (disabled by default).
+    grid_export_limit: ['number.sigen_plant_grid_export_power_limit', 'number.sigen_plant_grid_export_limitation'],
+    grid_import_limit: ['number.sigen_plant_grid_import_power_limit', 'number.sigen_plant_grid_import_limitation'],
     // Grid dialog: the inverter's per-phase readings at its AC terminals and the grid sensor's per-phase readings (all
     // disabled by default), and the value shown beside GRID with show_grid_voltage (the phases' average voltage when
     // unset).
@@ -175,6 +185,13 @@ const SIGENERGY2MQTT_ENTITIES = {
     grid_import_power: ['sensor.sigen_0_grid_sensor_import_power'],
     grid_export_power: ['sensor.sigen_0_grid_sensor_export_power'],
     phase_mode: ['switch.sigen_0_plant_independent_phase_power_control'],
+    ess_charge_limit: ['number.sigen_0_plant_max_charging_limit'],
+    ess_discharge_limit: ['number.sigen_0_plant_max_discharging_limit'],
+    pv_power_limit: ['number.sigen_0_plant_pv_max_power_limit'],
+    power_limits_switch: ['switch.sigen_0_plant_remote_ems_power_limit_global_enable'],
+    remote_ems: ['switch.sigen_0_plant_remote_ems'],
+    grid_export_limit: ['number.sigen_0_plant_grid_max_export_limit'],
+    grid_import_limit: ['number.sigen_0_plant_grid_max_import_limit'],
     grid_voltage: [],
     ...gridPhaseEntities(phase => `sensor.sigen_0_inverter_1_phase_${phase}`, phase => `sensor.sigen_0_plant_grid_phase_${phase}`),
     grid_power_factor: ['sensor.sigen_0_inverter_1_power_factor'],
@@ -317,6 +334,8 @@ const CHART_SERIES = [
     { key: 'home_power', color: 'var(--c-home)', name: 'Home', negate: true },
 ];
 const PV_COLORS = [0, 1, 2, 3, 4, 5].map(i => `var(--pv${i})`);
+// A gauge with its needle low: a power limit is in force or reached.
+const LIMIT_ICON = '<svg viewBox="2.6 7.6 18.8 12.6" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0M12 17L7.5 11.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17" r="2" fill="currentColor"/></svg>';
 // The battery module sensors from mySigen, each module a device of its own. The mySigen add-on's (Sigenergy ESS –
 // mySigen cloud), by translation key: their entity IDs follow Home Assistant's language. sigenergy2mqtt's cloud
 // sensors, by the end of their entity ID: sensor.sigen_0_cloud_4_<serial>_<mySigen's parameter name>.
@@ -740,11 +759,11 @@ class SigenergyFlowCard extends HTMLElement {
           ${battery ? `<rect id="modulesHit" class="hit" x="${SIGENSTOR.at[0]}" y="${SIGENSTOR.at[1]}" width="${SIGENSTOR.size[0]}" height="${SIGENSTOR.size[1]}" rx="6" role="button" tabindex="0" aria-label="Show the battery modules" display="none"><title>Show the battery modules</title></rect>` : ''}
         </svg>
         <div class="node weather" id="weather" hidden><button id="weatherButton" title="Show the weather forecast"><span id="weatherIcon"></span><strong id="weatherTemp"></strong></button></div>
-        <div class="node lead" style="${placeAt(READINGS.pv)}"><button id="pvButton" title="Show PV string details"><strong id="pv">—</strong><small>SOLAR ›</small></button></div>
+        <div class="node lead" style="${placeAt(READINGS.pv)}"><button id="pvButton" title="Show PV string details"><strong><span id="pv">—</span><span class="limit" id="pvLimit" hidden>${LIMIT_ICON}</span></strong><small>SOLAR ›</small></button></div>
         <div class="node lead" style="${placeAt(READINGS.home)}"><button id="homeButton" title="Show home power usage" disabled><strong id="home">—</strong><small>HOME<span id="homeMore" hidden> ›</span></small></button></div>
         <div class="lower" style="${lowerStyle}">
-          ${battery ? '<div class="node"><button id="batteryButton" title="Show SigenStor details"><strong><span id="battery">—</span><span class="eff" id="batteryEff" hidden></span></strong><small>SigenStor · <span id="soc">—</span> ›</small></button><em id="battStatus"></em></div>' : ''}
-          <div class="node" id="gridNode"${battery ? '' : ' style="grid-column:2"'}><button id="gridButton" title="Show grid details"><strong id="grid">—</strong><small>GRID <span class="nobreak"><span id="gridLabel"></span><span id="gridMore"> ›</span></span></small></button><em id="gridStatus"></em><em id="phaseMode"></em></div>
+          ${battery ? '<div class="node"><button id="batteryButton" title="Show SigenStor details"><strong><span id="battery">—</span><span class="limit" id="batteryLimit" hidden>' + LIMIT_ICON + '</span><span class="eff" id="batteryEff" hidden></span></strong><small>SigenStor · <span id="soc">—</span> ›</small></button><em id="battStatus"></em></div>' : ''}
+          <div class="node" id="gridNode"${battery ? '' : ' style="grid-column:2"'}><button id="gridButton" title="Show grid details"><strong><span id="grid">—</span><span class="limit" id="gridLimit" hidden>${LIMIT_ICON}</span></strong><small>GRID <span class="nobreak"><span id="gridLabel"></span><span id="gridMore"> ›</span></span></small></button><em id="gridStatus"></em><em id="phaseMode"></em></div>
         </div>
         <div class="sidecol" id="chargers">
           <div class="node" id="acNode"><strong id="ac">—</strong><small id="acName">AC CHARGER</small><em id="acSoc"></em><em id="acTotal"></em></div>
@@ -768,7 +787,7 @@ class SigenergyFlowCard extends HTMLElement {
         <thead><tr><th></th><th>Voltage<br>(V)</th><th>Current<br>(A)</th><th>Power<br>(kW)</th><th>Today<br>(kWh)</th><th>Lifetime<br>(kWh)</th></tr></thead>
         <tbody>${this._pv.map(({ name }, i) => `<tr id="pvRow${i}"><th scope="row"><i class="dot" style="background:${PV_COLORS[i % PV_COLORS.length]}"></i></th>${['voltage', 'current', 'power', 'daily_energy', 'accumulated_energy'].map(k => `<td id="pv${i}_${k}">—</td>`).join('')}</tr>`).join('')}</tbody>
         <tfoot><tr id="pvThirdRow" hidden><th scope="row"><i class="dot" style="background:var(--pv-third)"></i>Third-party PV</th><td></td><td></td><td id="pvThird_power">—</td><td id="pvThird_daily_energy">—</td><td id="pvThird_accumulated_energy">—</td></tr><tr><th scope="row">Total</th><td></td><td></td><td id="pvTotal_power">—</td><td id="pvTotal_daily_energy">—</td><td id="pvTotal_accumulated_energy">—</td></tr></tfoot>
-      </table></div><div class="muted" id="pvLifetimeNote" hidden>String lifetimes are counted by the integration and may miss past production. Total is the inverter's own counter.</div></section>
+      </table></div><div class="muted" id="pvLifetimeNote" hidden>String lifetimes are counted by the integration and may miss past production. Total is the inverter's own counter.</div><div class="limitinfo" id="pvLimitInfo" hidden></div></section>
       <section class="panel"><div class="charthead"><h3>PV power (kW) · Today</h3><span class="muted" id="pvChartStatus"></span></div>
       <div class="legend">${this._pv.map(({ name }, i) => `<span id="pvLegend${i}"><i class="dot" style="background:${PV_COLORS[i % PV_COLORS.length]}"></i></span>`).join('')}<span id="pvLegendThird" hidden><i class="dot" style="background:var(--pv-third)"></i>Third-party PV</span></div>
       <div class="chart-wrap"><svg id="pvChart"></svg><div class="tip" id="pvChartTip" hidden></div></div></section>
@@ -779,7 +798,7 @@ class SigenergyFlowCard extends HTMLElement {
       <section class="panel"><h3>Real time info</h3><div class="pv-wrap"><table class="pv-table">
         <thead><tr><th></th>${GRID_KINDS.map(kind => `<th data-column="${kind}"><span id="gridHead_${kind}">${GRID_HEADS.inverter[kind][0]}</span><br>${GRID_HEADS.inverter[kind][1]} (${GRID_UNITS[kind]})</th>`).join('')}</tr></thead>
         <tbody>${GRID_PHASES.map(phase => `<tr id="gridRow_${phase}"><th scope="row">Phase ${phase.toUpperCase()}</th>${GRID_KINDS.map(kind => `<td class="pick" data-column="${kind}"><button id="grid_${phase}_${kind}" data-kind="${kind}">—</button></td>`).join('')}</tr>`).join('')}</tbody>
-      </table></div><div class="muted" id="gridNote"><span id="gridNoteInverter">Inverter: the first inverter's readings at its AC terminals.</span> <span id="gridNoteGrid">Grid: the grid sensor's active power, positive while importing.</span></div><button class="gridpf" id="gridPf" data-kind="power_factor">Inverter power factor <span id="gridPfValue">—</span></button></section>
+      </table></div><div class="muted" id="gridNote"><span id="gridNoteInverter">Inverter: the first inverter's readings at its AC terminals.</span> <span id="gridNoteGrid">Grid: the grid sensor's active power, positive while importing.</span></div><button class="gridpf" id="gridPf" data-kind="power_factor">Inverter power factor <span id="gridPfValue">—</span></button><div class="limitinfo" id="gridLimitInfo" hidden></div></section>
       <section class="panel"><div class="charthead"><h3 id="gridChartTitle"></h3><span class="muted" id="gridChartStatus"></span></div>
       <div class="legend" id="gridLegend" hidden></div>
       <div class="chart-wrap"><svg id="gridChart"></svg><div class="tip" id="gridChartTip" hidden></div></div></section>
@@ -794,7 +813,7 @@ class SigenergyFlowCard extends HTMLElement {
             batteryDialog: `
     <dialog id="batteryDialog" aria-labelledby="batteryTitle"><div class="dlg">
       ${head('battery', 'SigenStor')}
-      <section class="panel"><div class="home-total"><span>Battery power</span><b id="batteryNow">—</b></div>
+      <section class="panel"><div class="home-total"><span>Battery power</span><b id="batteryNow">—</b></div><div class="limitinfo" id="batteryLimitInfo" hidden></div>
       <div class="effrows"><div><span>State of charge</span><b id="socNow">—</b></div>
       <div id="invIntakeRow"><span>Inverter intake</span><b id="invIntakeNow">—</b></div>
       <div class="from" id="invSources" hidden></div>
@@ -817,6 +836,7 @@ class SigenergyFlowCard extends HTMLElement {
       ${head('modules', 'Battery modules')}
       <section class="panel" id="modulesPanel"><div class="charthead"><h3>Real time info</h3><span class="muted" id="modulesInfo"></span></div>
       <div class="modflow" id="modulesFlow"></div>
+      <div class="modflow limits" id="modulesLimits" hidden></div>
       <div class="modules" id="modules"></div>
       <div class="muted" id="modulesNote">From mySigen, each module read about every 5 minutes. Cycles: energy discharged over rated capacity.</div></section>
       <section class="panel" id="modulesChartPanel"><div class="charthead"><h3 id="modulesChartTitle"></h3><span class="muted" id="modulesChartStatus"></span></div>
@@ -898,7 +918,7 @@ class SigenergyFlowCard extends HTMLElement {
       .narrow #chargers.inrow .node{max-width:calc(${READINGS.lower.left - 24 - READINGS.chargers[1]}px * var(--s))}
       .lower{position:absolute;z-index:2;display:grid;align-items:start}.lower .node{position:static}.lower>.node:first-child{min-width:0;padding-right:calc(12px * var(--s))}.lower>.node:first-child em{white-space:normal}
       .sidecol .node{position:static;border-left:1px solid var(--leader);padding-left:max(6px,calc(10px * var(--s)))}
-      .node button{all:unset;cursor:pointer;display:block}.node button[disabled]{cursor:default}.nobreak{white-space:nowrap}.narrow #gridButton small{white-space:normal}.node strong .eff{font-size:.55em;font-weight:500;margin-left:.35em}.node button:focus-visible{outline:2px solid #71d3d1}
+      .node button{all:unset;cursor:pointer;display:block}.node button[disabled]{cursor:default}.nobreak{white-space:nowrap}.narrow #gridButton small{white-space:normal}.node strong .eff{font-size:.55em;font-weight:500;margin-left:.35em}.node strong .limit{display:inline-block;width:1.1em;height:.74em;margin-left:.3em;color:#4cd98a;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.7))}.node strong .limit svg{display:block;width:100%;height:100%}.node strong .limit.on{color:#ffb020}.node button:focus-visible{outline:2px solid #71d3d1}
       .sidebar{display:flex;flex-direction:column;gap:12px}.panel{background:var(--panel);border:1px solid var(--panel-line);border-radius:12px;padding:13px}
       .panel h3{margin:0 0 11px;font-size:14px;font-weight:600;color:var(--heading)}
       /* Each row of tiles is five tracks: space, label, value, notes, space, then the gap to the next row. The tiles share
@@ -943,7 +963,7 @@ class SigenergyFlowCard extends HTMLElement {
       .pv-table .dot{margin-right:6px}
       .pv-table td.pick{padding:0}.pick button{all:unset;box-sizing:border-box;display:block;width:100%;padding:9px 8px;border-radius:8px;cursor:pointer}.pick button[disabled]{cursor:default}
       .pick button[aria-pressed=true],.gridpf[aria-pressed=true]{outline:2px solid var(--c-grid);outline-offset:-2px}.pick button:focus-visible,.gridpf:focus-visible{outline:2px solid #71d3d1}
-      #gridNote,#pvLifetimeNote{margin:4px 14px 0}.gridpf{all:unset;cursor:pointer;display:inline-block;margin:6px 6px 0;padding:4px 8px;border-radius:8px;font-size:14px;font-variant-numeric:tabular-nums}
+      #gridDialog .pv-table{border-spacing:4px}.limitinfo{display:flex;align-items:center;gap:6px;margin:8px 14px 0;font-size:14px;font-variant-numeric:tabular-nums}.limitinfo svg{flex:none;width:1.4em;height:.94em;color:#3cb878}.limitinfo.on svg{color:#e0a030}#batteryLimitInfo{margin-left:0}#gridNote,#pvLifetimeNote{margin:4px 14px 0}.gridpf{all:unset;cursor:pointer;display:inline-block;margin:6px 6px 0;padding:4px 8px;border-radius:8px;font-size:14px;font-variant-numeric:tabular-nums}
       .loads{display:flex;flex-direction:column;gap:6px}
       .load{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto 3.5em;gap:2px 12px;align-items:center;background:var(--tile);border-radius:8px;padding:9px 12px;cursor:pointer;font-size:14px;font-variant-numeric:tabular-nums}
       .load:focus-visible{outline:2px solid #71d3d1}
@@ -962,7 +982,7 @@ class SigenergyFlowCard extends HTMLElement {
       .brick.inv::after{content:'';position:absolute;right:7px;top:50%;width:7px;height:7px;margin-top:-5.5px;border-radius:50%;border:2px solid var(--c-battery)}.brick.dc::after{content:'';position:absolute;left:8px;right:8px;top:50%;height:3px;margin-top:-1.5px;border-radius:2px;background:var(--c-dc)}
       .brick span{position:absolute;left:6px;right:6px;top:50%;height:8px;margin-top:-4px;border-radius:4px;background:var(--bar);overflow:hidden}.brick span i{display:block;height:100%;width:0;background:var(--c-battery)}
       .mvals{flex:1;min-width:0;display:grid;grid-template-columns:5.4em repeat(5,minmax(0,1fr));gap:4px 6px;align-items:center;padding:3px 0;font-size:13px;font-variant-numeric:tabular-nums}
-      .modflow{font-size:13px;margin:0 0 10px;font-variant-numeric:tabular-nums}.mname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mplain{grid-column:2/-1;font-weight:600;padding:6px 0}
+      .modflow{font-size:13px;margin:0 0 10px;font-variant-numeric:tabular-nums}.modflow.limits{margin-top:-6px;color:var(--sub)}.mname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mplain{grid-column:2/-1;font-weight:600;padding:6px 0}
       .mval{all:unset;box-sizing:border-box;background:var(--tile);border-radius:8px;padding:7px 4px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}.mval[disabled]{cursor:default;color:var(--muted)}.mval.still{cursor:default}
       .mval[aria-pressed=true]{outline:2px solid var(--c-battery);outline-offset:-2px}.mval:focus-visible{outline:2px solid #71d3d1}
       @container mods (max-width:470px){.mrow{gap:8px}.brick{width:34px}.mvals{grid-template-columns:repeat(3,minmax(0,1fr));padding:5px 0}.mod .mname{grid-column:1/-1}.mval{padding:6px 2px}}
@@ -1982,14 +2002,11 @@ class SigenergyFlowCard extends HTMLElement {
             for (const el of this._id('gridDialog').querySelectorAll(`[data-column="${kind}"]`)) el.hidden = !shown[kind];
             this._text(`gridHead_${kind}`, GRID_HEADS[source][kind][0]);
         }
-        const measured = shown.voltage || shown.current || shown.power;
-        const inverter = (source === 'inverter' && measured) || this._has(this._ent('grid_power_factor'));
-        const grid = (source === 'grid' && measured) || shown.active_power;
-        this._text('gridNoteGrid', source === 'inverter' ? "Grid: the grid sensor's active power, positive while importing."
-            : `Grid: the grid sensor's readings.${shown.active_power ? ' Current and power are positive while importing.' : ''}`);
+        // With the grid sensor's readings, the columns need no note.
+        const inverter = shown.voltage || shown.current || shown.power || this._has(this._ent('grid_power_factor'));
         this._id('gridNoteInverter').hidden = !inverter;
-        this._id('gridNoteGrid').hidden = !grid;
-        this._id('gridNote').hidden = !inverter && !grid;
+        this._id('gridNoteGrid').hidden = !shown.active_power;
+        this._id('gridNote').hidden = source === 'grid' || (!inverter && !shown.active_power);
         GRID_PHASES.forEach((phase, i) => {
             this._id(`gridRow_${phase}`).hidden = i >= phases;
             for (const kind of GRID_KINDS) {
@@ -2409,6 +2426,45 @@ class SigenergyFlowCard extends HTMLElement {
             box.append(...rows);
         }
     }
+    // The limits in force (kW, null when cleared): the stored battery and PV limits while power_limits_switch (Modbus
+    // V2.10) or Remote EMS is on, and the grid limits always.
+    _limits() {
+        const on = key => this._hass.states[this._ent(key)]?.state === 'on', kw = key => this._scaled(this._ent(key));
+        const stored = on('power_limits_switch') || on('remote_ems');
+        return { charge: stored ? kw('ess_charge_limit') : null, discharge: stored ? kw('ess_discharge_limit') : null, pv: stored ? kw('pv_power_limit') : null,
+            export: kw('grid_export_limit'), import: kw('grid_import_limit') };
+    }
+    _limitTexts(kinds, limits, reached = []) {
+        const names = { charge: 'Charge', discharge: 'Discharge', pv: 'PV', export: 'Grid export', import: 'Grid import' };
+        return kinds.filter(kind => limits[kind] !== null)
+            .map(kind => `${names[kind]} limit ${this._power(limits[kind])}${reached.includes(kind) ? ' (reached)' : ''}`.replace(/ /g, '\u00A0'));
+    }
+    // Power at its limit, within 3 % or 50 W.
+    _reached(power, limit) {
+        return limit !== null && (power ?? 0) >= limit - Math.max(.05, .03 * limit);
+    }
+    // The gauge beside a reading, for [powers] ({kind: power}): amber while a limit is reached; otherwise green while one
+    // is in force, or hidden unless [always].
+    _showLimit(id, powers, limits, always) {
+        const el = this._id(id);
+        if (!el) return;
+        const kinds = Object.keys(powers), reached = kinds.filter(kind => this._reached(powers[kind], limits[kind]));
+        const texts = this._limitTexts(reached.length ? reached : kinds, limits, reached);
+        el.hidden = !reached.length && !(always && texts.length);
+        el.classList.toggle('on', !!reached.length);
+        const title = el.hidden ? '' : texts.join(' · ');
+        if (el.title !== title) el.title = title;
+        // The same in the reading's dialog.
+        const info = this._id(`${id}Info`);
+        if (!info) return;
+        info.hidden = el.hidden;
+        info.classList.toggle('on', !!reached.length);
+        const text = title;
+        if (info.textContent !== text) {
+            info.innerHTML = LIMIT_ICON;
+            info.append(text);
+        }
+    }
     _updateModules() {
         const modules = this._shownModules();
         this._id('modulesHit')?.setAttribute('display', modules.length ? 'inline' : 'none');
@@ -2426,6 +2482,9 @@ class SigenergyFlowCard extends HTMLElement {
         this._text('modulesFlow', [['Solar', kw('pv_power') === null ? null : this._power(kw('pv_power'))], ['Battery', bat],
             ['Grid', grid === null ? null : `${this._power(grid)} ${grid > .025 ? 'importing' : grid < -.025 ? 'exporting' : 'idle'}`]]
             .filter(([, text]) => text).map(([name, text]) => `${name} ${text}`.replace(/ /g, '\u00A0')).join(' · '));
+        const limits = this._limitTexts(['charge', 'discharge', 'pv'], this._limits());
+        this._id('modulesLimits').hidden = !limits.length;
+        this._text('modulesLimits', limits.length ? `In force: ${limits.join(' · ')}` : '');
         if (this._id('modDc')) this._text('modDc', this._power(this._scaled(this._ent('dc_charger_power'))));
         const unit = (id, fallback) => this._hass.states[id]?.attributes?.unit_of_measurement ?? fallback, caps = new Set(), models = new Set();
         modules.forEach((module, i) => {
@@ -2831,9 +2890,12 @@ class SigenergyFlowCard extends HTMLElement {
         const grid = imp === null && exp === null ? null : (imp ?? 0) - (exp ?? 0);
         this._text('pv', this._power(pv));
         this._text('home', this._power(home));
+        const limits = this._limits();
+        this._showLimit('pvLimit', { pv }, limits, true);
         const mean = this._invNow = this._inverterNow();
         if (this.config.battery_present) {
             this._text('battery', this._power(bat));
+            this._showLimit('batteryLimit', { charge: Math.max(0, bat ?? 0), discharge: Math.max(0, -(bat ?? 0)) }, limits, true);
             const eff = this.config.show_inverter_efficiency ? mean?.eff ?? null : null;
             this._id('batteryEff').hidden = eff === null;
             this._text('batteryEff', eff === null ? '' : `(η\u00A0${Math.round(eff * 100)}%)`);
@@ -2853,6 +2915,7 @@ class SigenergyFlowCard extends HTMLElement {
             this._fitScene();
         }
         this._text('grid', this._power(grid));
+        this._showLimit('gridLimit', { export: exp, import: imp }, limits, false);
         const gridWord = grid === null ? '' : grid > 0.025 ? 'Importing' : grid < -.025 ? 'Exporting' : 'Idle'
           , price = grid > 0.025 ? this._gridPrice('import') : grid < -.025 ? this._gridPrice('export') : '';
         this._text('gridStatus', price ? `${gridWord} · ${price}` : gridWord);
