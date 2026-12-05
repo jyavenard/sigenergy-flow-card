@@ -267,7 +267,7 @@ Both integrations create some of the sensors the card reads disabled. The card w
 | Enable | For |
 | --- | --- |
 | `sensor.sigen_plant_charge_cut_off_soc`, `sensor.sigen_plant_discharge_cut_off_soc`, `number.sigen_plant_ess_backup_state_of_charge` | The battery's remaining time. Without them, it counts to 100% and 0%. |
-| `sensor.sigen_inverter_phase_a_voltage`, `…_current` (and phases B, C), `sensor.sigen_inverter_power_factor`, `sensor.sigen_plant_grid_phase_a_active_power` (and B, C) | The grid details, when you tap GRID. |
+| `sensor.sigen_plant_grid_phase_a_voltage`, `…_current`, `…_active_power` (and phases B, C), `sensor.sigen_inverter_power_factor` | The grid details, when you tap GRID. Without the grid sensor's voltage and current, enable the inverter's: `sensor.sigen_inverter_phase_a_voltage`, `…_current` (and phases B, C). |
 | `sensor.sigen_plant_third_party_pv_power`, `sensor.sigen_plant_total_generation_of_third_party_inverter` | A third-party inverter: its row under SOLAR, and its solar in past periods. |
 | `switch.sigen_plant_independent_phase_power_control` | The phase power mode under GRID, with `show_phase_mode: true`. |
 | `sensor.sigen_plant_total_charged_energy_of_the_evdc`, `…_discharged_energy_of_the_evdc` | Energy statistics with DC chargers on several inverters. With one, the charger's own totals are enough. |
@@ -281,7 +281,7 @@ Both integrations create some of the sensors the card reads disabled. The card w
 | `sensor.sigen_0_inverter_1_active_power` | The inverter's efficiency and the SigenStor details. |
 | `sensor.sigen_0_inverter_1_pv1_voltage`, `…_pv1_current` (and each string) | The strings' voltage and current, when you tap SOLAR. |
 | `sensor.sigen_0_general_load_power` | HOME as measured. Without it, the card calculates HOME. |
-| `sensor.sigen_0_inverter_1_phase_a_voltage`, `…_current` (and phases B, C), `sensor.sigen_0_inverter_1_power_factor`, `sensor.sigen_0_plant_grid_phase_a_active_power` (and B, C) | The grid details, when you tap GRID. |
+| `sensor.sigen_0_plant_grid_phase_a_voltage`, `…_current`, `…_active_power` (and phases B, C), `sensor.sigen_0_inverter_1_power_factor` | The grid details, when you tap GRID. Without the grid sensor's voltage and current, enable the inverter's: `sensor.sigen_0_inverter_1_phase_a_voltage`, `…_current` (and phases B, C). |
 | `sensor.sigen_0_third_party_pv_power`, `sensor.sigen_0_third_party_pv_lifetime_production` | A third-party inverter's row under SOLAR. |
 
 #### Battery modules dialog
@@ -454,17 +454,21 @@ Avoid listing a sensor with another one that already includes it, e.g. a circuit
 
 Tapping **GRID** shows, for each phase:
 
-- the inverter's voltage and current;
-- its apparent power (voltage × current, in kVA);
+- the grid sensor's voltage and current;
+- the apparent power (voltage × current, in kVA);
 - the grid power: the grid sensor's active power, positive while importing.
 
-The inverter's power factor shows below. Tap a value to chart its last 24 hours. A column shows only when its entities exist.
+The inverter's power factor shows below. Tap a value to chart its column's last 24 hours, one line per phase. A column shows only when its entities exist.
 
-The inverter's readings are the first inverter's, at its AC terminals. Neither integration reads the grid side's voltage and current over Modbus. So the inverter's current and apparent power are not the grid's.
+The grid sensor's voltage and current come from Modbus protocol V2.10. Only SigenStor and Sigen Hybrid report them. They need Sigenergy ESS 2.1.0, or sigenergy2mqtt 2026.11.26 or later.
+
+The grid sensor reports the current without a direction. The card gives it the sign of the phase's grid power: positive while importing, negative while exporting.
+
+Without the grid sensor's voltage and current, the first inverter's readings at its AC terminals show instead. The inverter's current and apparent power are not the grid's.
 
 Entities:
 
-- **Sigenergy ESS:** enable the inverter's **Phase A/B/C Voltage**, **Phase A/B/C Current** and **Power Factor** entities, and the plant's **Grid Phase A/B/C Active Power** entities. They're disabled by default. It creates all three phases' entities even on a single-phase system, where phases B and C read 0.
+- **Sigenergy ESS:** enable the plant's **Grid phase A/B/C voltage**, **Grid phase A/B/C current** and **Grid phase A/B/C active power** entities, and the inverter's **Power factor**. Without the grid sensor's voltage and current, enable the inverter's **Phase A/B/C voltage** and **Phase A/B/C current**. They're all disabled by default. It creates all three phases' entities even on a single-phase system, where phases B and C read 0.
 - **sigenergy2mqtt:** it creates only the phases the inverter has. A single-phase inverter keeps the `phase_a` entity IDs.
 
 The phases shown are those whose voltage or grid power isn't 0, or `grid_phases` when set. A single-phase system can have phase B and C entities reading 0. Without any phase entity, GRID can't be tapped.
@@ -899,6 +903,8 @@ sigenergy_backend: sigenergy2mqtt
 | `grid_voltage` | none (the phases' average voltage) |
 | `grid_phase_a_voltage`, `…_b_…`, `…_c_…` | `sensor.sigen_0_inverter_1_phase_a_voltage`, `…_b_…`, `…_c_…` |
 | `grid_phase_a_current`, `…_b_…`, `…_c_…` | `sensor.sigen_0_inverter_1_phase_a_current`, `…_b_…`, `…_c_…` |
+| `grid_sensor_phase_a_voltage`, `…_b_…`, `…_c_…` | `sensor.sigen_0_plant_grid_phase_a_voltage`, `…_b_…`, `…_c_…` |
+| `grid_sensor_phase_a_current`, `…_b_…`, `…_c_…` | `sensor.sigen_0_plant_grid_phase_a_current`, `…_b_…`, `…_c_…` |
 | `grid_power_factor` | `sensor.sigen_0_inverter_1_power_factor` |
 | `grid_import_price`, `grid_export_price` | the Energy dashboard's |
 | `grid_phase_a_active_power`, `…_b_…`, `…_c_…` | `sensor.sigen_0_plant_grid_phase_a_active_power`, `…_b_…`, `…_c_…` |
@@ -1066,6 +1072,8 @@ Units:
 | `grid_voltage` | none (the phases' average voltage) | Value beside GRID with `show_grid_voltage` |
 | `grid_phase_a_voltage`, `grid_phase_b_voltage`, `grid_phase_c_voltage` | `sensor.sigen_inverter_phase_a_voltage`, `…_b_…`, `…_c_…` | The inverter's voltage on each phase, in the grid details. Also phase detection and the GRID voltage. Disabled by default in the Sigenergy integration. |
 | `grid_phase_a_current`, `grid_phase_b_current`, `grid_phase_c_current` | `sensor.sigen_inverter_phase_a_current`, `…_b_…`, `…_c_…` | The inverter's current on each phase, in the grid details. With the voltage, it gives the apparent power. Disabled by default in the Sigenergy integration. |
+| `grid_sensor_phase_a_voltage`, `grid_sensor_phase_b_voltage`, `grid_sensor_phase_c_voltage` | `sensor.sigen_plant_grid_phase_a_voltage`, `…_b_…`, `…_c_…` | The grid sensor's voltage on each phase, in the grid details instead of the inverter's. Also phase detection and the GRID voltage. Disabled by default in the Sigenergy integration. |
+| `grid_sensor_phase_a_current`, `grid_sensor_phase_b_current`, `grid_sensor_phase_c_current` | `sensor.sigen_plant_grid_phase_a_current`, `…_b_…`, `…_c_…` | The grid sensor's current on each phase, in the grid details instead of the inverter's. Disabled by default in the Sigenergy integration. |
 | `grid_power_factor` | `sensor.sigen_inverter_power_factor` | The inverter's power factor, in the grid details. Disabled by default in the Sigenergy integration. |
 | `grid_import_price`, `grid_export_price` | the Energy dashboard's | Your electricity retailer's buy and sell prices, under GRID while importing or exporting. `false` hides them (see [Electricity prices](#electricity-prices)). |
 | `grid_phase_a_active_power`, `grid_phase_b_active_power`, `grid_phase_c_active_power` | `sensor.sigen_plant_grid_phase_a_active_power`, `…_b_…`, `…_c_…` | The grid sensor's power on each phase, positive while importing, in the grid details. Also phase detection. Disabled by default in the Sigenergy integration. |

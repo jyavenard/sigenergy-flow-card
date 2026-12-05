@@ -55,16 +55,20 @@ const FADE = { topEnd: 140, bottomStart: 533 };
 const SCENE = { width: PHOTO.width, height: PHOTO.top + PHOTO.height + PHOTO.bottom, keep: [160, 1320], keepNarrow: [385, 1215], narrowBelow: 560, scale: 1 };
 
 // The Grid dialog's phases, and each phase's keys: the inverter's voltage and current, from [inverter] of the entity
-// IDs, and the grid sensor's active power, from [plant].
+// IDs, and the grid sensor's voltage, current (Modbus V2.10) and active power, from [plant].
 const GRID_PHASES = ['a', 'b', 'c'];
 const gridPhaseEntities = (inverter, plant) => Object.fromEntries(GRID_PHASES.flatMap(phase => [
     ...['voltage', 'current'].map(kind => [`grid_phase_${phase}_${kind}`, [`${inverter(phase)}_${kind}`]]),
+    ...['voltage', 'current'].map(kind => [`grid_sensor_phase_${phase}_${kind}`, [`${plant(phase)}_${kind}`]]),
     [`grid_phase_${phase}_active_power`, [`${plant(phase)}_active_power`]]]));
-// The Grid dialog's columns: power is voltage × current, the apparent power; grid is the grid sensor's active power,
-// positive while importing.
+// The Grid dialog's columns: voltage and current are the grid sensor's when it has them, else the inverter's; power is
+// voltage × current, the apparent power; active_power is the grid sensor's, positive while importing.
 const GRID_KINDS = ['voltage', 'current', 'power', 'active_power'];
 const GRID_UNITS = { voltage: 'V', current: 'A', power: 'kVA', active_power: 'kW', power_factor: '' };
-const GRID_HEADS = { voltage: ['Inverter', 'voltage'], current: ['Inverter', 'current'], power: ['Inverter', 'power'], active_power: ['Grid', 'power'] };
+const GRID_HEADS = {
+    inverter: { voltage: ['Inverter', 'voltage'], current: ['Inverter', 'current'], power: ['Inverter', 'power'], active_power: ['Grid', 'power'] },
+    grid: { voltage: ['Grid', 'voltage'], current: ['Grid', 'current'], power: ['Apparent', 'power'], active_power: ['Grid', 'power'] },
+};
 
 // Default entities for each `entities:` key in the card config, in priority order.
 // Plant sensors are the primary source (they combine every inverter and battery);
@@ -86,7 +90,7 @@ const DEFAULT_ENTITIES = {
     grid_import_power: ['sensor.sigen_plant_grid_import_power'],
     grid_export_power: ['sensor.sigen_plant_grid_export_power'],
     phase_mode: ['switch.sigen_plant_independent_phase_power_control'],
-    // Grid dialog: the inverter's per-phase readings at its AC terminals and the grid sensor's per-phase power (all
+    // Grid dialog: the inverter's per-phase readings at its AC terminals and the grid sensor's per-phase readings (all
     // disabled by default), and the value shown beside GRID with show_grid_voltage (the phases' average voltage when
     // unset).
     grid_voltage: [],
@@ -773,10 +777,11 @@ class SigenergyFlowCard extends HTMLElement {
     <dialog id="gridDialog" aria-labelledby="gridTitle"><div class="dlg">
       ${head('grid', 'Grid')}
       <section class="panel"><h3>Real time info</h3><div class="pv-wrap"><table class="pv-table">
-        <thead><tr><th></th>${GRID_KINDS.map(kind => `<th data-column="${kind}">${GRID_HEADS[kind][0]}<br>${GRID_HEADS[kind][1]} (${GRID_UNITS[kind]})</th>`).join('')}</tr></thead>
-        <tbody>${GRID_PHASES.map(phase => `<tr id="gridRow_${phase}"><th scope="row">Phase ${phase.toUpperCase()}</th>${GRID_KINDS.map(kind => `<td class="pick" data-column="${kind}"><button id="grid_${phase}_${kind}" data-phase="${phase}" data-kind="${kind}">—</button></td>`).join('')}</tr>`).join('')}</tbody>
+        <thead><tr><th></th>${GRID_KINDS.map(kind => `<th data-column="${kind}"><span id="gridHead_${kind}">${GRID_HEADS.inverter[kind][0]}</span><br>${GRID_HEADS.inverter[kind][1]} (${GRID_UNITS[kind]})</th>`).join('')}</tr></thead>
+        <tbody>${GRID_PHASES.map(phase => `<tr id="gridRow_${phase}"><th scope="row">Phase ${phase.toUpperCase()}</th>${GRID_KINDS.map(kind => `<td class="pick" data-column="${kind}"><button id="grid_${phase}_${kind}" data-kind="${kind}">—</button></td>`).join('')}</tr>`).join('')}</tbody>
       </table></div><div class="muted" id="gridNote"><span id="gridNoteInverter">Inverter: the first inverter's readings at its AC terminals.</span> <span id="gridNoteGrid">Grid: the grid sensor's active power, positive while importing.</span></div><button class="gridpf" id="gridPf" data-kind="power_factor">Inverter power factor <span id="gridPfValue">—</span></button></section>
       <section class="panel"><div class="charthead"><h3 id="gridChartTitle"></h3><span class="muted" id="gridChartStatus"></span></div>
+      <div class="legend" id="gridLegend" hidden></div>
       <div class="chart-wrap"><svg id="gridChart"></svg><div class="tip" id="gridChartTip" hidden></div></div></section>
     </div></dialog>`,
             energyDialog: `
@@ -1029,12 +1034,12 @@ class SigenergyFlowCard extends HTMLElement {
             this._id('forecastDialog').close();
             this._moreInfo(this._ent('solar_forecast_today'));
         });
-        // A grid reading or the power factor charts its history.
-        this._gridPick ??= { phase: 'a', kind: 'voltage' };
+        // A grid reading charts its column for every phase; the power factor charts alone.
+        this._gridPick ??= { kind: 'voltage' };
         this._id('gridDialog')?.addEventListener('click', e => {
             const pick = e.target.closest('[data-kind]');
             if (!pick || pick.disabled) return;
-            this._gridPick = { phase: pick.dataset.phase ?? null, kind: pick.dataset.kind };
+            this._gridPick = { kind: pick.dataset.kind };
             this._updateGrid();
             this._loadGridHistory();
         });
@@ -1924,16 +1929,25 @@ class SigenergyFlowCard extends HTMLElement {
     _gridPhases() {
         const set = Number(this.config.grid_phases);
         if ([1, 2, 3].includes(set)) return set;
-        const live = phase => (this._num(this._ent(`grid_phase_${phase}_voltage`)) ?? 0) > 0 || Math.abs(this._num(this._ent(`grid_phase_${phase}_active_power`)) ?? 0) > 0;
+        const volts = phase => Math.max(...['grid_sensor_phase', 'grid_phase'].map(prefix => this._num(this._ent(`${prefix}_${phase}_voltage`)) ?? 0));
+        const live = phase => volts(phase) > 0 || Math.abs(this._num(this._ent(`grid_phase_${phase}_active_power`)) ?? 0) > 0;
         const last = GRID_PHASES.map(live).lastIndexOf(true);
         if (last >= 0) return last + 1;
-        return ['voltage', 'current', 'active_power'].some(kind => this._has(this._ent(`grid_phase_a_${kind}`))) ? 1 : 0;
+        return ['grid_phase_a_voltage', 'grid_phase_a_current', 'grid_phase_a_active_power', 'grid_sensor_phase_a_voltage', 'grid_sensor_phase_a_current']
+            .some(key => this._has(this._ent(key))) ? 1 : 0;
+    }
+    // 'grid' when the grid sensor has a phase's voltage or current entity (Modbus V2.10), else 'inverter'. Sigenergy
+    // ESS hides the entity of a register the device doesn't support.
+    _gridSource() {
+        const usable = id => this._live(id) && !this._hass.entities?.[id]?.hidden;
+        return GRID_PHASES.some(phase => ['voltage', 'current'].some(kind => usable(this._ent(`grid_sensor_phase_${phase}_${kind}`)))) ? 'grid' : 'inverter';
     }
     // Beside GRID: the grid_voltage entity, else the phases' average voltage, as "(231V)"; it wraps below GRID in the
     // narrow layout.
     _gridLabel(phases) {
         const set = this._ent('grid_voltage');
-        const ids = set ? [set] : GRID_PHASES.slice(0, phases).map(phase => this._ent(`grid_phase_${phase}_voltage`));
+        const prefix = this._gridSource() === 'grid' ? 'grid_sensor_phase' : 'grid_phase';
+        const ids = set ? [set] : GRID_PHASES.slice(0, phases).map(phase => this._ent(`${prefix}_${phase}_voltage`));
         const values = ids.map(id => this._num(id)).filter(v => v !== null);
         if (!values.length) return '';
         const unit = this._hass.states[ids[0]]?.attributes?.unit_of_measurement ?? (set ? '' : 'V');
@@ -1942,34 +1956,47 @@ class SigenergyFlowCard extends HTMLElement {
     // The entities a Grid dialog reading comes from: power is voltage × current.
     _gridIds(phase, kind) {
         if (kind === 'power_factor') return [this._ent('grid_power_factor')];
-        return (kind === 'power' ? ['voltage', 'current'] : [kind]).map(k => this._ent(`grid_phase_${phase}_${k}`));
+        if (kind === 'active_power') return [this._ent(`grid_phase_${phase}_active_power`)];
+        const prefix = this._gridSource() === 'grid' ? 'grid_sensor_phase' : 'grid_phase';
+        return (kind === 'power' ? ['voltage', 'current'] : [kind]).map(k => this._ent(`${prefix}_${phase}_${k}`));
+    }
+    // The grid sensor's current has no sign on the firmware seen so far: it takes the sign of the phase's active power.
+    _signedAmps(amps, power) {
+        return amps === null || !power ? amps : Math.sign(power) * Math.abs(amps);
     }
     _gridValue(phase, kind) {
         if (kind === 'active_power') return this._scaled(this._ent(`grid_phase_${phase}_active_power`));
         const [first, second] = this._gridIds(phase, kind).map(id => this._num(id));
-        return kind !== 'power' ? first : first === null || second === null ? null : first * second / 1000;
+        if (kind === 'current' && this._gridSource() === 'grid') return this._signedAmps(first, this._num(this._ent(`grid_phase_${phase}_active_power`)));
+        return kind !== 'power' ? first : first === null || second === null ? null : first * Math.abs(second) / 1000;
     }
     _gridAvailable(phase, kind) {
         return this._gridIds(phase, kind).every(id => this._has(id));
     }
     _updateGrid() {
         if (!this._hass || !this._id('gridDialog')?.open) return;
-        const phases = Math.max(1, this._gridPhases()), pick = this._gridPick;
+        const phases = Math.max(1, this._gridPhases()), pick = this._gridPick, source = this._gridSource();
         // A column shows when any phase has its entities.
         const shown = Object.fromEntries(GRID_KINDS.map(kind => [kind, GRID_PHASES.slice(0, phases).some(phase => this._gridAvailable(phase, kind))]));
-        for (const kind of GRID_KINDS)
+        for (const kind of GRID_KINDS) {
             for (const el of this._id('gridDialog').querySelectorAll(`[data-column="${kind}"]`)) el.hidden = !shown[kind];
-        const inverter = shown.voltage || shown.current || shown.power || this._has(this._ent('grid_power_factor'));
+            this._text(`gridHead_${kind}`, GRID_HEADS[source][kind][0]);
+        }
+        const measured = shown.voltage || shown.current || shown.power;
+        const inverter = (source === 'inverter' && measured) || this._has(this._ent('grid_power_factor'));
+        const grid = (source === 'grid' && measured) || shown.active_power;
+        this._text('gridNoteGrid', source === 'inverter' ? "Grid: the grid sensor's active power, positive while importing."
+            : `Grid: the grid sensor's readings.${shown.active_power ? ' Current and power are positive while importing.' : ''}`);
         this._id('gridNoteInverter').hidden = !inverter;
-        this._id('gridNoteGrid').hidden = !shown.active_power;
-        this._id('gridNote').hidden = !inverter && !shown.active_power;
+        this._id('gridNoteGrid').hidden = !grid;
+        this._id('gridNote').hidden = !inverter && !grid;
         GRID_PHASES.forEach((phase, i) => {
             this._id(`gridRow_${phase}`).hidden = i >= phases;
             for (const kind of GRID_KINDS) {
                 const cell = this._id(`grid_${phase}_${kind}`), v = this._gridValue(phase, kind);
                 this._setText(cell, v === null ? '—' : v.toFixed(kind === 'voltage' ? 1 : 2));
                 cell.disabled = !this._gridAvailable(phase, kind);
-                cell.setAttribute('aria-pressed', pick.phase === phase && pick.kind === kind);
+                cell.setAttribute('aria-pressed', pick.kind === kind);
             }
         });
         const pfId = this._ent('grid_power_factor'), pf = this._num(pfId), button = this._id('gridPf');
@@ -1977,36 +2004,62 @@ class SigenergyFlowCard extends HTMLElement {
         button.setAttribute('aria-pressed', pick.kind === 'power_factor');
         this._text('gridPfValue', pf === null ? '—' : pf.toFixed(2));
     }
-    // The last 24 hours of the chosen reading; power is voltage × current at each time either changed.
-    // Without the chosen reading's entities, the first available reading is charted.
+    // The last 24 hours of the chosen reading for every phase that has it; power is voltage × current at each time
+    // either changed. Without the chosen reading's entities, the first available reading is charted.
     async _loadGridHistory() {
         if (!this._hass) return;
-        const available = ({ phase, kind }) => kind === 'power_factor' ? this._has(this._ent('grid_power_factor')) : this._gridAvailable(phase, kind);
-        if (!available(this._gridPick)) {
-            const first = GRID_PHASES.flatMap(phase => GRID_KINDS.map(kind => ({ phase, kind }))).find(available);
+        const shownPhases = Math.max(1, this._gridPhases()), source = this._gridSource();
+        const phasesWith = kind => kind === 'power_factor' ? (this._has(this._ent('grid_power_factor')) ? [null] : [])
+            : GRID_PHASES.slice(0, shownPhases).filter(phase => this._gridAvailable(phase, kind));
+        if (!phasesWith(this._gridPick.kind).length) {
+            const first = GRID_KINDS.find(kind => phasesWith(kind).length);
             if (first) {
-                this._gridPick = first;
+                this._gridPick = { kind: first };
                 this._updateGrid();
             }
         }
-        const { phase, kind } = this._gridPick, ids = this._gridIds(phase, kind), unit = GRID_UNITS[kind];
-        const name = kind === 'power_factor' ? 'Inverter power factor' : `Phase ${phase.toUpperCase()} ${GRID_HEADS[kind].join(' ').toLowerCase()}`;
+        const { kind } = this._gridPick, unit = GRID_UNITS[kind], phases = phasesWith(kind);
+        const name = kind === 'power_factor' ? 'Inverter power factor' : GRID_HEADS[source][kind].join(' ');
         this._text('gridChartTitle', `${name}${unit ? ` (${unit})` : ''}`);
-        if (!ids.every(id => this._has(id))) {
+        const legend = this._id('gridLegend');
+        legend.hidden = phases.length < 2;
+        legend.replaceChildren(...phases.map((phase, i) => {
+            const item = document.createElement('span'), dot = document.createElement('i');
+            dot.className = 'dot';
+            dot.style.background = PV_COLORS[i];
+            item.append(dot, `Phase ${phase?.toUpperCase()}`);
+            return item;
+        }));
+        if (!phases.length) {
             this._id('gridChart').replaceChildren();
             this._text('gridChartStatus', 'Not available');
             return;
         }
-        await this._dialogChart('gridChart', 'gridChartStatus', 'No recorded history in the last 24 hours', ids, ([first, second]) => {
-            if (kind === 'active_power') {
-                const factor = this._factor(ids[0]);
-                return [{ points: first.map(p => ({ t: p.t, v: p.v * factor })), color: 'var(--c-grid)', name, unit, digits: 2, note: v => v > .005 ? 'import' : v < -.005 ? 'export' : '' }];
-            }
-            const points = kind !== 'power' ? first : [...new Set([...first, ...second].map(p => p.t))].sort((a, b) => a - b)
-                .map(t => ({ t, volts: this._valueAt(first, t), amps: this._valueAt(second, t) }))
-                .filter(p => p.volts !== null && p.amps !== null).map(p => ({ t: p.t, v: p.volts * p.amps / 1000 }));
-            return [{ points, color: 'var(--c-grid)', name, unit, digits: kind === 'voltage' || kind === 'current' ? 1 : 2 }];
-        }, undefined, { hours: 24, fit: kind === 'voltage' || kind === 'current' || kind === 'power_factor', signed: kind === 'active_power' });
+        // Each phase's entities, with its active power to sign the grid sensor's current.
+        const signedAmps = kind === 'current' && source === 'grid';
+        const parts = phases.map(phase => {
+            const ids = this._gridIds(phase, kind), powerId = phase && this._ent(`grid_phase_${phase}_active_power`);
+            return signedAmps && this._has(powerId) ? [...ids, powerId] : ids;
+        });
+        const note = v => v > .005 ? 'import' : v < -.005 ? 'export' : '';
+        const signed = kind === 'active_power' || (signedAmps && parts.some(ids => ids.length > 1));
+        await this._dialogChart('gridChart', 'gridChartStatus', 'No recorded history in the last 24 hours', parts.flat(), series => {
+            let at = 0;
+            return parts.map((ids, i) => {
+                const [first, second] = series.slice(at, at += ids.length);
+                const line = { color: phases.length > 1 ? PV_COLORS[i] : 'var(--c-grid)', name: phases[i] ? `Phase ${phases[i].toUpperCase()}` : name, unit };
+                if (kind === 'active_power') {
+                    const factor = this._factor(ids[0]);
+                    return { ...line, points: first.map(p => ({ t: p.t, v: p.v * factor })), digits: 2, note };
+                }
+                if (kind === 'current' && second)
+                    return { ...line, points: first.map(p => ({ t: p.t, v: this._signedAmps(p.v, this._valueAt(second, p.t)) })), digits: 1, note };
+                const points = kind !== 'power' ? first : [...new Set([...first, ...second].map(p => p.t))].sort((a, b) => a - b)
+                    .map(t => ({ t, volts: this._valueAt(first, t), amps: this._valueAt(second, t) }))
+                    .filter(p => p.volts !== null && p.amps !== null).map(p => ({ t: p.t, v: p.volts * Math.abs(p.amps) / 1000 }));
+                return { ...line, points, digits: kind === 'voltage' || kind === 'current' ? 1 : 2 };
+            });
+        }, undefined, { hours: 24, fit: !signed && kind !== 'power', signed });
     }
     // Stored energy is SOC × rated capacity; no sensor reports it directly.
     _updateEnergy() {

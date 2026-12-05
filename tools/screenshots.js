@@ -116,6 +116,12 @@ for (let t = NOW - 86400e3; t <= NOW; t += 300e3) times24.push(t);
     const gridKw = h => { const p = at(((h % 24) + 24) % 24); return (p.imp - p.exp) * PHASE_SHARE[2 - i]; };
     states[`sensor.sigen_plant_grid_phase_${phase}_active_power`] = kw(gridKw(14.5));
     grid24[`sensor.sigen_plant_grid_phase_${phase}_active_power`] = times24.map(t => +gridKw((t - MIDNIGHT) / 3600e3).toFixed(3));
+    // The grid sensor's voltage a little below the inverter's, and its current with no sign, as the firmware reports it.
+    const gridAt = h => { const volts = phaseAt(h, i).volts - .9 - .3 * i; return { volts, amps: Math.abs(gridKw(h)) * 1000 / volts + .3 }; };
+    states[`sensor.sigen_plant_grid_phase_${phase}_voltage`] = { state: gridAt(14.5).volts.toFixed(1), attributes: { unit_of_measurement: 'V' } };
+    states[`sensor.sigen_plant_grid_phase_${phase}_current`] = { state: gridAt(14.5).amps.toFixed(2), attributes: { unit_of_measurement: 'A' } };
+    grid24[`sensor.sigen_plant_grid_phase_${phase}_voltage`] = times24.map(t => +gridAt((t - MIDNIGHT) / 3600e3).volts.toFixed(1));
+    grid24[`sensor.sigen_plant_grid_phase_${phase}_current`] = times24.map(t => +gridAt((t - MIDNIGHT) / 3600e3).amps.toFixed(2));
 });
 // The same 24 hours of the inverter's strings, battery and AC power, for the SigenStor dialog.
 const inv24 = {};
