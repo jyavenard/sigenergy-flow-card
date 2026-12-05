@@ -596,6 +596,13 @@ The example below uses [Tessie](https://www.home-assistant.io/integrations/tessi
    - `model-y-glacier-blue` and `model-3-stealth-grey` with your cars from the [list above](#changing-the-car), car A's and car B's;
    - the Sigenergy entities, if yours differ from Sigenergy ESS's defaults. With sigenergy2mqtt, they are `sensor.sigen_0_ac_charger_1_charging_power`, `sensor.sigen_0_ac_charger_1_running_state`, `sensor.sigen_0_dc_charger_1_output_power`, `sensor.sigen_0_dc_charger_1_running_state` and `sensor.sigen_0_dc_charger_1_vehicle_soc`.
 
+   Check every entity ID against yours: Developer tools → States, filter on `charger` and on your cars' names. The card finds the Sigenergy entities by itself, but the automation doesn't. Sigenergy ESS's IDs can differ from the defaults:
+
+   - Since 2026.8, Home Assistant puts the device's area in front of new entity IDs, e.g. `sensor.bedroom_sigen_ac_charger_charging_power` for a charger in the Bedroom area.
+   - An install upgraded from Sigenergy ESS 1.x can have `sensor.sigen_inverter_dc_charger_dc_charger_output_power` for the DC charger's power.
+
+   A missing entity reads as 0 or not connected, with no error. The automation then stops updating the cars. Check again after updating Home Assistant or the integrations.
+
    Save it, then run it once from its ⋮ menu.
 3. **Point the card at the helpers**:
 
