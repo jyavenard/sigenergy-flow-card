@@ -2,6 +2,27 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v85
+
+- The grid details show the grid sensor's voltage and current on each phase.
+  - They come from Modbus protocol V2.10. Only SigenStor and Sigen Hybrid report them.
+  - They need Sigenergy ESS 2.1.0, or sigenergy2mqtt 2026.11.26 or later. Enable the plant's grid phase voltage and current entities.
+  - The columns are the grid voltage, grid current, apparent power and grid power.
+  - Without them, the inverter's readings show, as before.
+  - New `entities:` keys: `grid_sensor_phase_a_voltage`, `grid_sensor_phase_a_current`, and the same for phases B and C.
+- The grid sensor reports the current without a direction. The card gives it the sign of the phase's grid power: positive while importing, negative while exporting.
+- Tapping a value in the grid details charts its whole column, one line per phase.
+- The phase count and the voltage beside GRID use the grid sensor's voltage when it exists.
+- The card shows the power limits that apply.
+  - Sigenergy ESS 2.1.0's "Apply ESS and PV limits in all EMS modes" switch (Modbus V2.10), or Remote EMS, puts the stored charge, discharge and PV limits in force.
+  - While one is in force, a gauge shows beside SigenStor's power (charge and discharge) or SOLAR's (PV). It's green, and turns amber once the power reaches the limit.
+  - The grid export and import limits apply in every EMS mode. A gauge beside GRID shows, in amber, when one is reached.
+  - Each reading's dialog names the limit and its value, e.g. "Charge limit 2.50 kW (reached)".
+  - The battery modules dialog lists the battery and PV limits in force.
+  - Both integrations create these entities disabled. The README lists them.
+  - New `entities:` keys: `ess_charge_limit`, `ess_discharge_limit`, `pv_power_limit`, `power_limits_switch`, `remote_ems`, `grid_export_limit` and `grid_import_limit`.
+- The README's garage automation says to check each entity ID. Since Home Assistant 2026.8, new IDs can start with the device's area, and a missing entity silently stops the automation.
+
 ## v84
 
 - Tap the SigenStor in the photo to see each battery module, as in the mySigen app, without tapping each module.
