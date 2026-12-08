@@ -31,6 +31,7 @@ No other custom cards (button-card, card-mod, Mushroom) are needed.
   - [Sensors to enable](#sensors-to-enable)
 - [Configuration](#configuration)
   - [Example](#example)
+  - [Metrics options](#metrics-options)
   - [Standalone cards](#standalone-cards)
 - [PV strings](#pv-strings)
 - [Home power usage](#home-power-usage)
@@ -316,7 +317,7 @@ All options are optional.
 | `show_phase_mode` | `false` | Show the phase power mode under **GRID**. |
 | `show_grid_voltage` | `false` | Show the voltage beside **GRID**, e.g. **GRID (231V)** (see [Grid details](#grid-details)). |
 | `flow_line_scale` | `1` | The flow lines' thickness, as a multiple of the default. `1.5` is half as thick again, `0.5` is half. From 0.25 to 4. |
-| `chart_height` | `170` | The height of the **Power metrics** and **Energy metrics** chart, in pixels. From 120 to 800. The curves and bars use the extra height; the labels keep their size. |
+| `metrics` | none | The Power metrics chart's options (see [Metrics options](#metrics-options)). |
 | `show_inverter_efficiency` | `false` | Show the inverter's efficiency beside SigenStor's power, e.g. **553 W (η 68%)** (see [Inverter efficiency](#inverter-efficiency)). |
 | `battery_remaining_target` | `auto` | The SOC the remaining time counts down to while discharging. `auto`: the Backup SOC on grid, the discharge cut-off SOC off grid (by `grid_status`; on grid without it). `backup_soc`: always the Backup SOC, also for the idle power-cut estimate. `discharge_cut_off_soc`: always the discharge cut-off SOC. |
 | `home_includes_ac_charger` | `false` | `true` when `home_power` includes the AC charger (and the second one), e.g. a third-party one. HOME, its chart line and its forecast then deduct the charger's power (see [Using the card with a third-party charger](#using-the-card-with-a-third-party-charger)). |
@@ -345,6 +346,22 @@ ac_charger_soc: sensor.my_car_battery_level
 ac_charger_range: sensor.my_car_battery_range
 ```
 
+### Metrics options
+
+The Power metrics chart's options go under `metrics:`.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `chart_height` | `270` | The chart's height, in pixels, from 120 to 800. It applies to Power metrics and Energy metrics. The curves and bars use the extra height; the labels keep their size. |
+
+```yaml
+type: custom:sigenergy-flow-card
+metrics:
+  chart_height: 300
+```
+
+The `sigenergy-flow-metrics` card takes them at the root instead (see [Standalone cards](#standalone-cards)).
+
 ### Standalone cards
 
 Each part of the card is also a card of its own, so you can lay out a dashboard yourself. They take the same options as the main card (`entities`, `sigenergy_backend`, `battery_present`, `theme`…).
@@ -365,6 +382,7 @@ The tiles, metrics and Sankey cards have two more options:
 | `show_period_picker` | `true` | Show the date and range picker. With `false`, the card stays on `period` and only shows its dates. |
 
 - `title` sets the card's heading, e.g. `Energy statistics` or `Battery level`. The metrics card's heading follows its period.
+- The metrics card takes the [metrics options](#metrics-options) at the root, e.g. `chart_height: 300`.
 - Each card only fetches the data it shows.
 - The cards don't share their period: each has its own picker.
 

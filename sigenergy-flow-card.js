@@ -417,6 +417,7 @@ const PERIODS = { day: 'Day', last_7_days: 'Last 7 days', week: 'Week', month: '
 const DAILY_BARS = new Set(['Week', 'Last 7 days', 'Month']);
 // The card's parts; the standalone cards each show one (SOLO_CARDS).
 const PARTS = ['scene', 'battery', 'tiles', 'metrics', 'sankey'];
+const METRICS_DEFAULTS = { chart_height: 270 };
 // Energy metrics bars, with the names in Sigenergy's app: [at] is the index in STAT_SOURCES (for [source]) or
 // STAT_SINKS, stacked in this order from 0 outwards. Charging and export are darker than discharging and import.
 const BAR_SERIES = [
@@ -635,7 +636,14 @@ class SigenergyFlowCard extends HTMLElement {
         if (config.home_includes_ac_charger !== undefined && typeof config.home_includes_ac_charger !== 'boolean') throw new Error('home_includes_ac_charger must be true or false');
         if (config.weather_scene !== undefined && typeof config.weather_scene !== 'boolean') throw new Error('weather_scene must be true or false');
         if (config.show_inverter_efficiency !== undefined && typeof config.show_inverter_efficiency !== 'boolean') throw new Error('show_inverter_efficiency must be true or false');
-        if (config.chart_height !== undefined && !(Number.isInteger(config.chart_height) && config.chart_height >= 120 && config.chart_height <= 800)) throw new Error('chart_height must be a whole number of pixels from 120 to 800 (default 170)');
+        // The metrics card takes the chart's options at the root; the full card, under metrics:.
+        const metricsCard = this._solo && this.constructor.parts[0] === 'metrics', metrics = metricsCard ? config : config.metrics ?? {};
+        if (metricsCard && config.metrics !== undefined) throw new Error('This card takes the metrics options at the root, e.g. chart_height: 300');
+        if (!metricsCard && config.chart_height !== undefined) throw new Error('chart_height goes under metrics:, e.g. metrics: { chart_height: 300 }');
+        if (typeof metrics !== 'object' || metrics === null || Array.isArray(metrics)) throw new Error('metrics must be a mapping of option: value');
+        if (!metricsCard) for (const key of Object.keys(metrics))
+            if (!(key in METRICS_DEFAULTS)) throw new Error(`Unknown metrics option "${key}". Valid options: ${Object.keys(METRICS_DEFAULTS).join(', ')}`);
+        if (metrics.chart_height !== undefined && !(Number.isInteger(metrics.chart_height) && metrics.chart_height >= 120 && metrics.chart_height <= 800)) throw new Error('chart_height must be a whole number of pixels from 120 to 800 (default 270)');
         if (config.flow_line_scale !== undefined && !(typeof config.flow_line_scale === 'number' && config.flow_line_scale >= .25 && config.flow_line_scale <= 4)) throw new Error('flow_line_scale must be a number from 0.25 to 4');
         if (config.home_entities !== undefined && config.home_entities !== false && config.home_entities !== null && !Array.isArray(config.home_entities)) throw new Error('home_entities must be a list of entities or false');
         this.config = {
@@ -647,7 +655,6 @@ class SigenergyFlowCard extends HTMLElement {
             show_grid_voltage: false,
             show_inverter_efficiency: false,
             flow_line_scale: 1,
-            chart_height: 170,
             home_includes_ac_charger: false,
             battery_remaining_target: 'auto',
             garage: 'auto',
@@ -674,6 +681,7 @@ class SigenergyFlowCard extends HTMLElement {
             ...this.constructor.defaults,
             ...config,
             sigenergy_backend: backend,
+            metrics: { ...METRICS_DEFAULTS, ...Object.fromEntries(Object.keys(METRICS_DEFAULTS).filter(key => metrics[key] !== undefined).map(key => [key, metrics[key]])) },
         };
         this._backend = BACKENDS[backend];
         this._acFound = this._modulesFound = this._stems = this._defaultIds = null;
@@ -719,7 +727,7 @@ class SigenergyFlowCard extends HTMLElement {
         }
     }
     getCardSize() {
-        const taller = this.constructor.parts.includes('metrics') ? Math.round((this.config.chart_height - 170) / 50) : 0;
+        const taller = this.constructor.parts.includes('metrics') ? Math.round((this.config.metrics.chart_height - 170) / 50) : 0;
         return this.constructor.size + taller;
     }
     _build() {
@@ -947,7 +955,7 @@ class SigenergyFlowCard extends HTMLElement {
       .chartpanel{margin-top:14px}.charthead{display:flex;justify-content:space-between;align-items:center}.legend{font-size:11px;color:var(--legend)}
       .legend span{margin-right:12px}#invPanel .legend span{white-space:nowrap}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.dash{display:inline-block;width:14px;border-top:2px dashed var(--legend);vertical-align:middle;margin-right:4px}
       .sun-times{display:flex;justify-content:space-between;gap:12px;margin-top:10px;padding:10px 15px;border-radius:24px;background:var(--pill);color:var(--pill-fg);font-size:12px}
-      #chart,#pvChart{width:100%;height:170px;display:block;touch-action:pan-y}#chart{height:${this.config.chart_height}px}.muted{color:var(--muted);font-size:12px}
+      #chart,#pvChart{width:100%;height:170px;display:block;touch-action:pan-y}#chart{height:${this.config.metrics.chart_height}px}.muted{color:var(--muted);font-size:12px}
       .chart-wrap{position:relative}.gap{all:unset;cursor:pointer;color:#e0a030;margin-left:4px}.gap[hidden]{display:none}.note{position:fixed;z-index:20;max-width:270px;background:var(--tip);color:inherit;border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 6px 18px var(--tip-shadow)}.note[hidden]{display:none}.tip .gaptip{color:#d08a16;white-space:normal;max-width:250px}.busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}.busy[hidden]{display:none}.busy::after{content:'';width:22px;height:22px;border:2.5px solid var(--grid);border-top-color:var(--axis);border-radius:50%;animation:busy .8s linear infinite}@keyframes busy{to{transform:rotate(360deg)}}.led{animation:led 1.8s ease-in-out infinite}@keyframes led{0%,100%{opacity:.35}50%{opacity:1}}@media (prefers-reduced-motion:reduce){.led{animation:none}}
       .tip{position:absolute;top:4px;z-index:3;pointer-events:none;background:var(--tip);border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;white-space:nowrap;box-shadow:0 6px 18px var(--tip-shadow);font-variant-numeric:tabular-nums}
       .tip b{display:block;font-size:12px;color:var(--heading);margin-bottom:2px}
@@ -3402,7 +3410,7 @@ class SigenergyFlowCard extends HTMLElement {
         }
     }
     _chartHeight(svg) {
-        return svg === this._id('chart') ? Math.max(120, svg.clientHeight || this.config.chart_height) : 170;
+        return svg === this._id('chart') ? Math.max(120, svg.clientHeight || this.config.metrics.chart_height) : 170;
     }
     // The energy bars: one stack per slot, supplied above 0 and consumed below, on an axis rounded as the power chart's.
     _plotBars(svg, slots, series) {
