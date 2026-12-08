@@ -316,6 +316,7 @@ All options are optional.
 | `show_phase_mode` | `false` | Show the phase power mode under **GRID**. |
 | `show_grid_voltage` | `false` | Show the voltage beside **GRID**, e.g. **GRID (231V)** (see [Grid details](#grid-details)). |
 | `flow_line_scale` | `1` | The flow lines' thickness, as a multiple of the default. `1.5` is half as thick again, `0.5` is half. From 0.25 to 4. |
+| `chart_height` | `170` | The height of the **Power metrics** and **Energy metrics** chart, in pixels. From 120 to 800. The curves and bars use the extra height; the labels keep their size. |
 | `show_inverter_efficiency` | `false` | Show the inverter's efficiency beside SigenStor's power, e.g. **553 W (η 68%)** (see [Inverter efficiency](#inverter-efficiency)). |
 | `battery_remaining_target` | `auto` | The SOC the remaining time counts down to while discharging. `auto`: the Backup SOC on grid, the discharge cut-off SOC off grid (by `grid_status`; on grid without it). `backup_soc`: always the Backup SOC, also for the idle power-cut estimate. `discharge_cut_off_soc`: always the discharge cut-off SOC. |
 | `home_includes_ac_charger` | `false` | `true` when `home_power` includes the AC charger (and the second one), e.g. a third-party one. HOME, its chart line and its forecast then deduct the charger's power (see [Using the card with a third-party charger](#using-the-card-with-a-third-party-charger)). |

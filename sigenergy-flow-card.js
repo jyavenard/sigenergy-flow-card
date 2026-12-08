@@ -635,6 +635,7 @@ class SigenergyFlowCard extends HTMLElement {
         if (config.home_includes_ac_charger !== undefined && typeof config.home_includes_ac_charger !== 'boolean') throw new Error('home_includes_ac_charger must be true or false');
         if (config.weather_scene !== undefined && typeof config.weather_scene !== 'boolean') throw new Error('weather_scene must be true or false');
         if (config.show_inverter_efficiency !== undefined && typeof config.show_inverter_efficiency !== 'boolean') throw new Error('show_inverter_efficiency must be true or false');
+        if (config.chart_height !== undefined && !(Number.isInteger(config.chart_height) && config.chart_height >= 120 && config.chart_height <= 800)) throw new Error('chart_height must be a whole number of pixels from 120 to 800 (default 170)');
         if (config.flow_line_scale !== undefined && !(typeof config.flow_line_scale === 'number' && config.flow_line_scale >= .25 && config.flow_line_scale <= 4)) throw new Error('flow_line_scale must be a number from 0.25 to 4');
         if (config.home_entities !== undefined && config.home_entities !== false && config.home_entities !== null && !Array.isArray(config.home_entities)) throw new Error('home_entities must be a list of entities or false');
         this.config = {
@@ -646,6 +647,7 @@ class SigenergyFlowCard extends HTMLElement {
             show_grid_voltage: false,
             show_inverter_efficiency: false,
             flow_line_scale: 1,
+            chart_height: 170,
             home_includes_ac_charger: false,
             battery_remaining_target: 'auto',
             garage: 'auto',
@@ -717,7 +719,8 @@ class SigenergyFlowCard extends HTMLElement {
         }
     }
     getCardSize() {
-        return this.constructor.size;
+        const taller = this.constructor.parts.includes('metrics') ? Math.round((this.config.chart_height - 170) / 50) : 0;
+        return this.constructor.size + taller;
     }
     _build() {
         if (this._flowFrame) { cancelAnimationFrame(this._flowFrame); this._flowFrame = null; }
@@ -944,7 +947,7 @@ class SigenergyFlowCard extends HTMLElement {
       .chartpanel{margin-top:14px}.charthead{display:flex;justify-content:space-between;align-items:center}.legend{font-size:11px;color:var(--legend)}
       .legend span{margin-right:12px}#invPanel .legend span{white-space:nowrap}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.dash{display:inline-block;width:14px;border-top:2px dashed var(--legend);vertical-align:middle;margin-right:4px}
       .sun-times{display:flex;justify-content:space-between;gap:12px;margin-top:10px;padding:10px 15px;border-radius:24px;background:var(--pill);color:var(--pill-fg);font-size:12px}
-      #chart,#pvChart{width:100%;height:170px;display:block;touch-action:pan-y}.muted{color:var(--muted);font-size:12px}
+      #chart,#pvChart{width:100%;height:170px;display:block;touch-action:pan-y}#chart{height:${this.config.chart_height}px}.muted{color:var(--muted);font-size:12px}
       .chart-wrap{position:relative}.gap{all:unset;cursor:pointer;color:#e0a030;margin-left:4px}.gap[hidden]{display:none}.note{position:fixed;z-index:20;max-width:270px;background:var(--tip);color:inherit;border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 6px 18px var(--tip-shadow)}.note[hidden]{display:none}.tip .gaptip{color:#d08a16;white-space:normal;max-width:250px}.busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}.busy[hidden]{display:none}.busy::after{content:'';width:22px;height:22px;border:2.5px solid var(--grid);border-top-color:var(--axis);border-radius:50%;animation:busy .8s linear infinite}@keyframes busy{to{transform:rotate(360deg)}}.led{animation:led 1.8s ease-in-out infinite}@keyframes led{0%,100%{opacity:.35}50%{opacity:1}}@media (prefers-reduced-motion:reduce){.led{animation:none}}
       .tip{position:absolute;top:4px;z-index:3;pointer-events:none;background:var(--tip);border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;white-space:nowrap;box-shadow:0 6px 18px var(--tip-shadow);font-variant-numeric:tabular-nums}
       .tip b{display:block;font-size:12px;color:var(--heading);margin-bottom:2px}
@@ -3398,9 +3401,12 @@ class SigenergyFlowCard extends HTMLElement {
             show('Statistics unavailable');
         }
     }
+    _chartHeight(svg) {
+        return svg === this._id('chart') ? Math.max(120, svg.clientHeight || this.config.chart_height) : 170;
+    }
     // The energy bars: one stack per slot, supplied above 0 and consumed below, on an axis rounded as the power chart's.
     _plotBars(svg, slots, series) {
-        const width = Math.max(240, svg.clientWidth || 900), height = 170, ns = 'http://www.w3.org/2000/svg';
+        const width = Math.max(240, svg.clientWidth || 900), height = this._chartHeight(svg), ns = 'http://www.w3.org/2000/svg';
         svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
         svg.replaceChildren();
         const add = (tag, attrs, text, parent = svg) => {
@@ -3413,7 +3419,7 @@ class SigenergyFlowCard extends HTMLElement {
         const up = series.filter(s => s.source), down = series.filter(s => !s.source);
         const total = (slot, list) => list.reduce((sum, s) => sum + slot.values[s.index] + (slot.forecast?.[s.index] ?? 0), 0);
         const peak = Math.max(1, ...slots.flatMap(slot => [total(slot, up), total(slot, down)])), step = 10 ** Math.floor(Math.log10(peak)) / 2;
-        const max = Math.ceil(peak / step - 1e-9) * step, left = 38, right = width - 12, y = v => 78 - 65 * v / max;
+        const max = Math.ceil(peak / step - 1e-9) * step, left = 38, right = width - 12, half = (height - 40) / 2, y = v => 13 + half - half * v / max;
         const cursor = add('rect', { display: 'none', fill: 'var(--grid)', opacity: .35, rx: 3 });
         for (const v of [-max, 0, max]) {
             add('line', { x1: left, y1: y(v), x2: right, y2: y(v), stroke: 'var(--grid)', 'stroke-dasharray': '3 5' });
@@ -3437,7 +3443,7 @@ class SigenergyFlowCard extends HTMLElement {
                         base += v;
                     }
             }
-            if (i % every === 0) add('text', { x: cx, y: 162, fill: 'var(--axis)', 'font-size': 10, 'text-anchor': 'middle' }, slot.label);
+            if (i % every === 0) add('text', { x: cx, y: height - 8, fill: 'var(--axis)', 'font-size': 10, 'text-anchor': 'middle' }, slot.label);
             // Missing data: a mark above the bar; its tip says what is missing.
             slot.gaps = this._gapsIn(slot.t, slot.end);
             if (slot.gaps.length) add('text', { x: cx, y: Math.max(10, y(total(slot, up)) - 4), fill: '#e0a030', 'font-size': 11, 'text-anchor': 'middle' }, '⚠');
@@ -3892,7 +3898,7 @@ class SigenergyFlowCard extends HTMLElement {
     _plot(svg, series, start, signed, top, window) {
         const now = Date.now(), day = zoneParts(start, this._zone), hour = h => zoneDate(this._zone, day.y, day.m, day.d, h).getTime();
         const end = window?.end ?? hour(24);
-        const width = Math.max(240, svg.clientWidth || 900), height = 170;
+        const width = Math.max(240, svg.clientWidth || 900), height = this._chartHeight(svg);
         svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
         svg.replaceChildren();
         const ns = 'http://www.w3.org/2000/svg';
@@ -3924,7 +3930,7 @@ class SigenergyFlowCard extends HTMLElement {
         }
         const left = 38, right = width - (righted.length ? 40 : 12);
         const x = t => left + (right - left) * (t - start) / Math.max(1, end - start);
-        const y = signed ? v => 78 - 65 * v / max : v => 143 - 130 * (v - low) / (max - low);
+        const tall = height - 40, y = signed ? v => 13 + tall / 2 - tall / 2 * v / max : v => 13 + tall - tall * (v - low) / (max - low);
         for (const v of signed ? [-max, 0, max] : [low, (low + max) / 2, max]) {
             add('line', { x1: left, y1: y(v), x2: right, y2: y(v), stroke: 'var(--grid)', 'stroke-dasharray': '3 5' });
             add('text', { x: 2, y: y(v) + 4, fill: 'var(--axis)', 'font-size': 10 }, v.toFixed(places ?? (max < 10 && v % 1 ? 1 : 0)));
@@ -3940,7 +3946,7 @@ class SigenergyFlowCard extends HTMLElement {
             for (const v of [r.low, (r.low + r.max) / 2, r.max])
                 add('text', { x: width - 2, y: yRight(v) + 4, fill: 'var(--axis)', 'font-size': 10, 'text-anchor': 'end' }, `${v.toFixed(r.places)}${righted[0].unit ?? ''}`);
         }
-        const time = h => add('text', { x: x(hour(h)), y: 162, fill: 'var(--axis)', 'font-size': 10, 'text-anchor': 'middle' }, `${String(zoneParts(hour(h), this._zone).h).padStart(2, '0')}:00`);
+        const time = h => add('text', { x: x(hour(h)), y: height - 8, fill: 'var(--axis)', 'font-size': 10, 'text-anchor': 'middle' }, `${String(zoneParts(hour(h), this._zone).h).padStart(2, '0')}:00`);
         // A window is labelled at every fourth hour of the clock within it.
         if (window) for (let h = 0; h < 72 && hour(h) <= end; h++) { if (hour(h) >= start && zoneParts(hour(h), this._zone).h % 4 === 0) time(h); }
         else for (let h = 0; h < 24; h += 4) time(h);
