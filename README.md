@@ -191,7 +191,7 @@ Under SigenStor, the card shows how long the battery lasts at the current power,
   - The scale fits each side of zero separately. A day that stays mostly above zero uses most of the height.
   - EVDC shows only while a vehicle is connected. The card reads that from the DC charger's state, its power (above 25 W) or the vehicle's SOC.
   - A line shows the battery's state of charge, on a right-hand axis.
-  - Hover or tap the chart to see every value at that time. With averages, the tooltip shows the period's average, and its peak (▲) when that stands out. It shows the period's start and end when the period is wider than a pixel.
+  - Hover or tap the chart to see every value at that time. With averages, the tooltip shows the period's average, and its peak (▲) when that stands out. It shows the period's start and end when the period is longer than a minute and at least 2 pixels wide.
   - The rest of today shows a dashed solar and home forecast (see [Solar production forecast](#solar-production-forecast)).
   - With Home Assistant's solar forecast, the dashed solar line covers the whole day.
   - A previous day shows its recorded history, midnight to midnight. Its solar forecast shows too, when Home Assistant recorded it (see [Solar production forecast](#solar-production-forecast)). Beyond the recorder's history (10 days by default), it shows the hourly averages from the long-term statistics, marked **Hourly averages**.

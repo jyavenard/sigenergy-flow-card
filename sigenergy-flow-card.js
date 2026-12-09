@@ -4311,9 +4311,10 @@ class SigenergyFlowCard extends HTMLElement {
         });
         chart.cursor.setAttribute('display', 'inline');
         const clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: this._zone });
-        // A period's range shows when it is wider than a pixel: narrower, the pointer can't pick one out.
+        // A period's range shows when it spans more than the clock's minute and at least 2 pixels, enough for the pointer
+        // to pick one out.
         const perPixel = (chart.end - chart.start) / Math.max(1, chart.right - chart.left);
-        const time = chart.period > perPixel ? `${clock(t - chart.period / 2)}–${clock(t + chart.period / 2)}` : clock(t);
+        const time = chart.period > 60e3 && chart.period >= 2 * perPixel ? `${clock(t - chart.period / 2)}–${clock(t + chart.period / 2)}` : clock(t);
         // Series names can be PV string names from the card config, so the rows are built as text, not HTML.
         // A forecast row follows its series' row.
         const ordered = [...rows.values()].filter(r => !r.after);
