@@ -437,6 +437,25 @@ const BAR_SERIES = [
     { name: 'Load', color: 'var(--sk-load)', at: 2 },
     { name: 'EVAC Charged', color: 'var(--sk-evac)', at: 3 },
 ];
+// The consumers that make up what the home used, by index in STAT_SINKS, with their tooltip names.
+const SPLIT_PARTS = [[2, 'Home'], [3, 'EVAC'], [1, 'EVDC']];
+// Energy metrics with load_positive: each source's energy ([from] in STAT_SOURCES) to the consumers [to] (in STAT_SINKS),
+// coloured as its source. Above 0, what the home used; below, lighter, what charged the battery, then, darker, what was
+// exported. Load stands for the home's forecast.
+const darker = color => `color-mix(in srgb, ${color} 62%, #000)`, lighter = color => `color-mix(in srgb, ${color} 55%, #fff)`;
+const SPLIT_SERIES = [
+    { name: 'From solar', color: 'var(--c-solar)', source: true, from: 0, to: SPLIT_PARTS.map(([j]) => j) },
+    { name: 'From battery', color: 'var(--c-battery)', source: true, from: 1, to: SPLIT_PARTS.map(([j]) => j) },
+    { name: 'From EVDC', color: 'var(--sk-evdc)', source: true, from: 2, to: SPLIT_PARTS.map(([j]) => j) },
+    { name: 'From grid', color: 'var(--c-grid)', source: true, from: 3, to: SPLIT_PARTS.map(([j]) => j) },
+    { name: 'Load', color: 'var(--sk-load)', source: true, forecastOnly: true },
+    { name: 'Solar → battery', color: lighter('var(--c-solar)'), from: 0, to: [0] },
+    { name: 'Grid → battery', color: lighter('var(--c-grid)'), from: 3, to: [0] },
+    { name: 'EVDC → battery', color: lighter('var(--sk-evdc)'), from: 2, to: [0] },
+    { name: 'Solar → grid', color: darker('var(--c-solar)'), from: 0, to: [4] },
+    { name: 'Battery → grid', color: darker('var(--c-battery)'), from: 1, to: [4] },
+    { name: 'EVDC → grid', color: darker('var(--sk-evdc)'), from: 2, to: [4] },
+];
 
 // Weather icons in the style of Sigenergy's app (a sun or moon behind a white cloud), drawn in a 64-unit square.
 // Clouds are circles over a rounded bar, filled with one gradient across the icon so the shapes merge.
@@ -584,6 +603,21 @@ const statLabel = (range, date, zone, format = { order: 'YMD', sep: '-' }) => {
 const DATE_FORMAT = /^(DD|MM|YYYY|YY)([^A-Za-z0-9])(DD|MM|YYYY|YY)\2(DD|MM|YYYY|YY)$/;
 
 // Power given in kW, shown as W below 1 kW and MW from 1000 kW.
+// The decimals [v] needs, up to 4.
+const decimalsOf = v => { let d = 0; while (d < 4 && Math.abs(Math.round(v * 10 ** d) - v * 10 ** d) > 1e-6) d++; return d; };
+// A value axis spanning [least, most] either side of 0: a labelled gridline every step of 1, 2 or 5 × 10ⁿ, the smallest
+// that spans the larger side in 4. Each side ends at the next half step past its own peak, one at least, so a chart
+// mostly on one side uses the height. A peak up to 5 % of a half step past one runs into the margin rather than adding
+// another. The larger side spans 1 at least.
+const signedAxis = (least, most) => {
+    if (Math.max(most, -least) < 1) { if (most >= -least) most = 1; else least = -1; }
+    const peak = Math.max(most, -least);
+    let unit = null;
+    for (let e = 10 ** Math.floor(Math.log10(peak / 4)); !unit; e *= 10) unit = [1, 2, 5].map(m => m * e).find(u => Math.ceil(peak / u - .05) <= 4);
+    const half = unit / 2, steps = v => Math.max(1, Math.ceil(v / half - .05)), max = steps(most) * half, low = -steps(-least) * half, ticks = [];
+    for (let k = Math.ceil(low / unit - 1e-9); k * unit <= max + 1e-9; k++) ticks.push(k * unit);
+    return { max, low, ticks };
+};
 const formatPower = kw => {
     const watts = Math.round(Math.abs(kw) * 1000);
     if (watts < 1000) return `${watts} W`;
@@ -971,7 +1005,7 @@ class SigenergyFlowCard extends HTMLElement {
       .chart-wrap{position:relative}.gap{all:unset;cursor:pointer;color:#e0a030;margin-left:4px}.gap[hidden]{display:none}.note{position:fixed;z-index:20;max-width:270px;background:var(--tip);color:inherit;border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 6px 18px var(--tip-shadow)}.note[hidden]{display:none}.tip .gaptip{color:#d08a16;white-space:normal;max-width:250px}.busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}.busy[hidden]{display:none}.busy::after{content:'';width:22px;height:22px;border:2.5px solid var(--grid);border-top-color:var(--axis);border-radius:50%;animation:busy .8s linear infinite}@keyframes busy{to{transform:rotate(360deg)}}.led{animation:led 1.8s ease-in-out infinite}@keyframes led{0%,100%{opacity:.35}50%{opacity:1}}@media (prefers-reduced-motion:reduce){.led{animation:none}}
       .tip{position:absolute;top:4px;z-index:3;pointer-events:none;background:var(--tip);border:1px solid var(--tip-line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.3;white-space:nowrap;box-shadow:0 6px 18px var(--tip-shadow);font-variant-numeric:tabular-nums}
       .tip b{display:block;font-size:12px;color:var(--heading);margin-bottom:2px}
-      .tip div{display:flex;align-items:center;gap:6px}.tip span{margin-left:auto;padding-left:14px;color:var(--fg)}.tip em{font-style:normal;color:var(--muted)}.tip .rows{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;column-gap:6px}.tip .row{display:contents}.tip .rows span{margin:0;padding:0}.tip .rows .peak{padding-left:14px;text-align:right}.tip .rows .val{padding-left:12px;text-align:right}
+      .tip div{display:flex;align-items:center;gap:6px}.tip span{margin-left:auto;padding-left:14px;color:var(--fg)}.tip em{font-style:normal;color:var(--muted)}.tip .rows{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;column-gap:6px}.tip .row{display:contents}.tip .rows span{margin:0;padding:0}.tip .rows .peak{padding-left:14px;text-align:right}.tip .rows .val{padding-left:12px;text-align:right}.tip .part span{color:var(--muted)}
       dialog{background:var(--dialog);color:var(--fg);border:1px solid var(--dialog-line);border-radius:16px;padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 32px);box-sizing:border-box;font-family:Roboto,Arial,sans-serif}
       dialog::backdrop{background:rgba(0,0,0,.6)}
       .dlg{padding:16px;display:flex;flex-direction:column;gap:14px}
@@ -3366,6 +3400,12 @@ class SigenergyFlowCard extends HTMLElement {
                 item.append(Object.assign(document.createElement('i'), { className: 'dash' }), 'Forecast');
                 items.push(item);
             }
+            if (slots.some(slot => slot.outline !== undefined)) {
+                const item = document.createElement('span'), box = Object.assign(document.createElement('i'), { className: 'dash' });
+                box.style.borderTopColor = 'var(--c-solar)';
+                item.append(box, 'Solar forecast');
+                items.push(item);
+            }
             legend.replaceChildren(...items);
             this._hideHover(svg, this._id('chartTip'));
             this._id('chartBusy').hidden = true;
@@ -3377,19 +3417,35 @@ class SigenergyFlowCard extends HTMLElement {
         // Each slot's start, from its bucket's start: a day for Week, Last 7 days and Month, a month for Year, a year for Lifetime.
         const daily = DAILY_BARS.has(view.range), slotOf = daily ? t => zoneMidnight(t, zone) : {
             Year: t => { const p = zoneParts(t, zone); return zoneDate(zone, p.y, p.m, 1); }, Lifetime: t => zoneDate(zone, zoneParts(t, zone).y, 0, 1) }[view.range];
+        // With load_positive, each interval of the Energy statistics diagram's period is split into flows as the diagram
+        // splits it, and the flows are added up by slot.
+        const split = !!this.config.metrics.load_positive, period = split ? STAT_PERIODS[view.range] : daily ? 'day' : 'month';
         try {
             const end = view.current ? new Date() : view.end;
-            const result = await this._statistics(ids, view.start, end, daily ? 'day' : 'month', ['change']);
+            const result = await this._statistics(ids, view.start, end, period, ['change']);
             if (request !== this._barsRequest) return;
-            const buckets = new Map();
+            const buckets = new Map(), intervals = new Map();
             for (const id of ids) {
                 const factor = this._factor(id);
                 for (const row of result[id] ?? []) {
-                    const t = slotOf(typeof row.start === 'number' ? row.start : Date.parse(row.start)).getTime();
+                    const start = typeof row.start === 'number' ? row.start : Date.parse(row.start), t = slotOf(start).getTime(), v = Math.max(0, Number(row.change) * factor || 0);
                     if (!buckets.has(t)) buckets.set(t, {});
                     const values = buckets.get(t);
-                    values[id] = (values[id] ?? 0) + Math.max(0, Number(row.change) * factor || 0);
+                    values[id] = (values[id] ?? 0) + v;
+                    if (split) (intervals.get(start) ?? intervals.set(start, {}).get(start))[id] = v;
                 }
+            }
+            const load = STAT_SINKS.findIndex(def => !def.key);
+            const balance = values => {
+                const read = found => Array.isArray(found) ? found.reduce((sum, id) => sum + (values[id] ?? 0), 0) : 0, sources = sourceIds.map(read), sinks = sinkIds.map(read);
+                sinks[load] = Math.max(0, sources.reduce((a, b) => a + b, 0) - sinks.reduce((a, b, j) => a + (j === load ? 0 : b), 0));
+                return { sources, sinks };
+            };
+            const flowsBySlot = new Map();
+            for (const [start, values] of intervals) {
+                const t = slotOf(start).getTime(), { sources, sinks } = balance(values);
+                const flows = flowsBySlot.get(t) ?? flowsBySlot.set(t, STAT_SOURCES.map(() => STAT_SINKS.map(() => 0))).get(t);
+                allocateFlows(sources, sinks).forEach((row, i) => row.forEach((v, j) => { flows[i][j] += v; }));
             }
             // Every day, month or year of the range, empty or not; Lifetime starts at its first year with data.
             const starts = [], first = buckets.size ? Math.min(...buckets.keys()) : null, step = daily ? [0, 0, 1] : { Year: [0, 1, 0], Lifetime: [1, 0, 0] }[view.range];
@@ -3398,28 +3454,33 @@ class SigenergyFlowCard extends HTMLElement {
                 const p = zoneParts(t, zone);
                 t = zoneDate(zone, p.y + step[0], p.m + step[1], (daily ? p.d : 1) + step[2]).getTime();
             }
-            const load = STAT_SINKS.findIndex(def => !def.key);
+            const list = split ? SPLIT_SERIES : BAR_SERIES;
             const slots = starts.map(t => {
-                const values = buckets.get(t) ?? {}, read = found => Array.isArray(found) ? found.reduce((sum, id) => sum + (values[id] ?? 0), 0) : 0;
-                const sources = sourceIds.map(read), sinks = sinkIds.map(read);
-                sinks[load] = buckets.has(t) ? Math.max(0, sources.reduce((a, b) => a + b, 0) - sinks.reduce((a, b, j) => a + (j === load ? 0 : b), 0)) : 0;
+                const { sources, sinks } = balance(buckets.get(t) ?? {}), flows = flowsBySlot.get(t);
+                const column = j => flows ? flows.reduce((sum, row) => sum + row[j], 0) : 0;
+                const values = split ? list.map(s => s.from !== undefined && flows ? s.to.reduce((sum, j) => sum + flows[s.from][j], 0) : 0)
+                    : list.map(s => (s.source ? sources : sinks)[s.at]);
                 const p = zoneParts(t, zone), day = new Date(t);
                 return {
-                    t, end: starts[starts.indexOf(t) + 1] ?? view.end.getTime(), values: BAR_SERIES.map(s => (s.source ? sources : sinks)[s.at]),
+                    t, end: starts[starts.indexOf(t) + 1] ?? view.end.getTime(), values, solar: sources[0], ...(split ? { parts: SPLIT_PARTS.map(([j, name]) => ({ name, v: column(j) })) } : {}),
                     label: view.range === 'Lifetime' ? String(p.y) : view.range === 'Year' ? day.toLocaleDateString([], { month: 'short', timeZone: zone }) : String(p.d).padStart(2, '0'),
                     title: view.range === 'Lifetime' ? String(p.y) : view.range === 'Year' ? day.toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: zone })
                         : day.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', timeZone: zone }),
                 };
             });
             // Today's bar adds the forecast for the rest of the day, and the days the solar forecast covers have their own.
-            const forecast = this._energyForecast, todayStart = zoneMidnight(Date.now(), zone).getTime(), solarAt = 0, loadAt = BAR_SERIES.findIndex(s => s.name === 'Load');
+            // Split, the home's forecast stacks above and the day's solar, recorded and forecast, is an outline around it.
+            const forecast = this._energyForecast, todayStart = zoneMidnight(Date.now(), zone).getTime(), solarAt = list.findIndex(s => s.name === 'Solar'), loadAt = list.findIndex(s => s.name === 'Load');
             if (forecast && view.current && daily)
                 for (const slot of slots) {
                     const pair = slot.t === todayStart ? forecast.today : slot.t > todayStart && forecast.days.has(slot.t) ? [forecast.days.get(slot.t), forecast.load] : null;
-                    if (pair) slot.forecast = { [solarAt]: pair[0] ?? 0, [loadAt]: pair[1] ?? 0 };
+                    if (!pair) continue;
+                    slot.forecast = split ? { [loadAt]: pair[1] ?? 0 } : { [solarAt]: pair[0] ?? 0, [loadAt]: pair[1] ?? 0 };
+                    if (split && pair[0] !== null) slot.outline = slot.solar + pair[0];
                 }
-            const series = BAR_SERIES.map((s, index) => ({ ...s, index })).filter(s => (s.source ? sourceIds : sinkIds)[s.at]);
-            show(buckets.size ? `${daily ? 'Daily' : { Year: 'Monthly', Lifetime: 'Yearly' }[view.range]} energy (kWh)` : 'No recorded energy in this range', slots, series);
+            const series = list.map((s, index) => ({ ...s, index })).filter(s => s.forecastOnly || (s.from !== undefined ? sourceIds[s.from] : (s.source ? sourceIds : sinkIds)[s.at]));
+            const detail = split ? ` · estimated split, ${period === 'hour' ? 'hourly' : 'daily'} data` : '';
+            show(buckets.size ? `${daily ? 'Daily' : { Year: 'Monthly', Lifetime: 'Yearly' }[view.range]} energy (kWh)${detail}` : 'No recorded energy in this range', slots, series);
         } catch (error) {
             if (request !== this._barsRequest) return;
             show('Statistics unavailable');
@@ -3428,7 +3489,8 @@ class SigenergyFlowCard extends HTMLElement {
     _chartHeight(svg) {
         return svg === this._id('chart') ? Math.max(120, svg.clientHeight || this.config.metrics.chart_height) : 170;
     }
-    // The energy bars: one stack per slot, supplied above 0 and consumed below, on an axis rounded as the power chart's.
+    // The energy bars: one stack per slot, supplied above 0 and consumed below (with load_positive, the home's use by
+    // source above and the rest below), on the power chart's axis.
     _plotBars(svg, slots, series) {
         const width = Math.max(240, svg.clientWidth || 900), height = this._chartHeight(svg), ns = 'http://www.w3.org/2000/svg';
         svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -3442,12 +3504,12 @@ class SigenergyFlowCard extends HTMLElement {
         };
         const up = series.filter(s => s.source), down = series.filter(s => !s.source);
         const total = (slot, list) => list.reduce((sum, s) => sum + slot.values[s.index] + (slot.forecast?.[s.index] ?? 0), 0);
-        const peak = Math.max(1, ...slots.flatMap(slot => [total(slot, up), total(slot, down)])), step = 10 ** Math.floor(Math.log10(peak)) / 2;
-        const max = Math.ceil(peak / step - 1e-9) * step, left = 38, right = width - 12, half = (height - 40) / 2, y = v => 13 + half - half * v / max;
+        const { max, low, ticks } = signedAxis(-Math.max(0, ...slots.map(slot => total(slot, down))), Math.max(0, ...slots.flatMap(slot => [total(slot, up), slot.outline ?? 0])));
+        const left = 38, right = width - 12, tall = height - 40, y = v => 13 + tall - tall * (v - low) / (max - low);
         const cursor = add('rect', { display: 'none', fill: 'var(--grid)', opacity: .35, rx: 3 });
-        for (const v of [-max, 0, max]) {
+        for (const v of ticks) {
             add('line', { x1: left, y1: y(v), x2: right, y2: y(v), stroke: 'var(--grid)', 'stroke-dasharray': '3 5' });
-            add('text', { x: 2, y: y(v) + 4, fill: 'var(--axis)', 'font-size': 10 }, v.toFixed(max < 10 && v % 1 ? 1 : 0));
+            add('text', { x: 2, y: y(v) + 4, fill: 'var(--axis)', 'font-size': 10 }, (Math.abs(v) < 1e-9 ? 0 : v).toFixed(decimalsOf(v)));
         }
         const slotWidth = (right - left) / Math.max(1, slots.length), barWidth = Math.min(28, slotWidth * .62);
         // Every slot is labelled while they fit, else every second, fifth… one.
@@ -3467,12 +3529,15 @@ class SigenergyFlowCard extends HTMLElement {
                         base += v;
                     }
             }
+            // The day's solar, recorded and forecast, framing the bar: the home's use is covered while the frame tops it.
+            if (slot.outline > .005) add('rect', { x: (cx - barWidth / 2 - 2).toFixed(1), y: y(slot.outline).toFixed(1), width: (barWidth + 4).toFixed(1), height: (y(0) - y(slot.outline)).toFixed(1),
+                fill: 'none', stroke: 'var(--c-solar)', 'stroke-width': 1.4, 'stroke-dasharray': '4 3' });
             if (i % every === 0) add('text', { x: cx, y: height - 8, fill: 'var(--axis)', 'font-size': 10, 'text-anchor': 'middle' }, slot.label);
             // Missing data: a mark above the bar; its tip says what is missing.
             slot.gaps = this._gapsIn(slot.t, slot.end);
             if (slot.gaps.length) add('text', { x: cx, y: Math.max(10, y(total(slot, up)) - 4), fill: '#e0a030', 'font-size': 11, 'text-anchor': 'middle' }, '⚠');
         });
-        svg._chart = { bars: true, slots, series, width, left, right, slotWidth, cursor, top: y(max), bottom: y(-max) };
+        svg._chart = { bars: true, slots, series, width, left, right, slotWidth, cursor, top: y(max), bottom: y(low) };
         if (svg._lastHover !== undefined) this._hoverBar(svg, svg._tip, svg._lastHover);
     }
     _hoverBar(svg, tip, i) {
@@ -3480,14 +3545,23 @@ class SigenergyFlowCard extends HTMLElement {
         if (!slot) return this._hideHover(svg, tip);
         const x = chart.left + chart.slotWidth * i;
         for (const [k, v] of Object.entries({ x, width: chart.slotWidth, y: chart.top, height: chart.bottom - chart.top, display: 'inline' })) chart.cursor.setAttribute(k, v);
-        const row = (s, v, forecast) => {
-            const line = document.createElement('div'), dot = Object.assign(document.createElement('i'), { className: 'dot' });
-            dot.style.background = s.color;
-            line.append(dot, s.name, ...(forecast ? [' ', Object.assign(document.createElement('em'), { textContent: 'forecast' })] : []), Object.assign(document.createElement('span'), { textContent: `${v.toFixed(2)} kWh` }));
+        // Rows on the chart tooltip's grid. With load_positive, the home's use by consumer follows, muted and without a key:
+        // the bar has no segment of its own for them.
+        const row = (color, name, note, v, part = false) => {
+            const line = Object.assign(document.createElement('div'), { className: part ? 'row part' : 'row' }), dot = Object.assign(document.createElement('i'), { className: 'dot' });
+            dot.style.background = color;
+            const label = document.createElement('span');
+            label.append(name);
+            if (note) label.append(' ', Object.assign(document.createElement('em'), { textContent: note }));
+            line.append(dot, label, document.createElement('em'), Object.assign(document.createElement('span'), { className: 'val', textContent: `${v.toFixed(2)} kWh` }));
             return line;
         };
-        const lines = [...chart.series.filter(s => slot.values[s.index] > .005).map(s => row(s, slot.values[s.index], false)),
-            ...chart.series.filter(s => slot.forecast?.[s.index] > .005).map(s => row(s, slot.forecast[s.index], true))];
+        const cells = [...chart.series.filter(s => slot.values[s.index] > .005).map(s => row(s.color, s.name, '', slot.values[s.index])),
+            ...(slot.parts ?? []).filter(p => p.v > .005).map(p => row('transparent', p.name, '', p.v, true)),
+            ...chart.series.filter(s => slot.forecast?.[s.index] > .005).map(s => row(s.color, s.name, 'forecast', slot.forecast[s.index])),
+            ...(slot.outline > .005 ? [row('var(--c-solar)', 'Solar', 'forecast', slot.outline)] : [])];
+        const lines = cells.length ? [Object.assign(document.createElement('div'), { className: 'rows' })] : [];
+        lines[0]?.append(...cells);
         if (slot.gaps?.length) {
             const line = Object.assign(document.createElement('div'), { className: 'gaptip', textContent: `⚠ No data recorded: ${this._gapText(slot.gaps)}` });
             lines.push(line);
@@ -4098,22 +4172,11 @@ class SigenergyFlowCard extends HTMLElement {
             const low = Math.floor(least / gap) * gap;
             return { low, max: low + 2 * gap, places: [gap, low].reduce((d, v) => { while (d < 4 && Math.abs(Math.round(v * 10 ** d) - v * 10 ** d) > 1e-6) d++; return d; }, 0) };
         };
-        const decimals = v => { let d = 0; while (d < 4 && Math.abs(Math.round(v * 10 ** d) - v * 10 ** d) > 1e-6) d++; return d; };
         const peak = Math.max(1, extent(values)[1]);
         let max = top ?? Math.ceil(peak), low = signed && top ? -top : 0, places = null, ticks;
         if (signed && !top) {
-            // A labelled gridline every step of 1, 2 or 5 × 10ⁿ, the smallest that spans the larger side in 4. Each side
-            // ends at the next half step past its own peak, one at least, so a chart mostly on one side uses the height. A
-            // peak up to 5 % of a half step past one runs into the margin rather than adding another.
             const signedValues = drawn.flatMap(s => s.points.map(p => p.v * (s.sign ?? 1)));
-            let [least, most] = signedValues.length ? extent(signedValues) : [0, 0];
-            if (Math.max(most, -least) < 1) { if (most >= -least) most = 1; else least = -1; }
-            let unit = null;
-            for (let e = 10 ** Math.floor(Math.log10(peak / 4)); !unit; e *= 10) unit = [1, 2, 5].map(m => m * e).find(u => Math.ceil(peak / u - .05) <= 4);
-            const half = unit / 2, steps = v => Math.max(1, Math.ceil(v / half - .05));
-            [max, low] = [steps(most) * half, -steps(-least) * half];
-            ticks = [];
-            for (let k = Math.ceil(low / unit - 1e-9); k * unit <= max + 1e-9; k++) ticks.push(k * unit);
+            ({ max, low, ticks } = signedAxis(...(signedValues.length ? extent(signedValues) : [0, 0])));
         }
         if (window?.fit && values.length) {
             ({ low, max, places } = span(...extent(drawn.flatMap(s => s.points.map(p => p.v)))));
@@ -4123,7 +4186,7 @@ class SigenergyFlowCard extends HTMLElement {
         const tall = height - 40, y = v => 13 + tall - tall * (v - low) / (max - low);
         for (const v of ticks ?? (signed ? [-max, 0, max] : [low, (low + max) / 2, max])) {
             add('line', { x1: left, y1: y(v), x2: right, y2: y(v), stroke: 'var(--grid)', 'stroke-dasharray': '3 5' });
-            add('text', { x: 2, y: y(v) + 4, fill: 'var(--axis)', 'font-size': 10 }, (Math.abs(v) < 1e-9 ? 0 : v).toFixed(places ?? (ticks ? decimals(v) : max < 10 && v % 1 ? 1 : 0)));
+            add('text', { x: 2, y: y(v) + 4, fill: 'var(--axis)', 'font-size': 10 }, (Math.abs(v) < 1e-9 ? 0 : v).toFixed(places ?? (ticks ? decimalsOf(v) : max < 10 && v % 1 ? 1 : 0)));
         }
         // A right-hand axis, for series with [axis: 'right'], fitted to their data.
         const upper = y(max), lower = y(low);

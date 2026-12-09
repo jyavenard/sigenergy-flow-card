@@ -197,6 +197,7 @@ Under SigenStor, the card shows how long the battery lasts at the current power,
   - A previous day shows its recorded history, midnight to midnight. Its solar forecast shows too, when Home Assistant recorded it (see [Solar production forecast](#solar-production-forecast)). Beyond the recorder's history (10 days by default), it shows the hourly averages from the long-term statistics, marked **Hourly averages**.
 - **Energy metrics**, for a week, month, year or the lifetime. It draws a bar per day, month or year, from the same lifetime counters as the Energy statistics diagram.
   - Energy supplied (solar, battery discharged, EVDC discharged, imported) is stacked above zero. Energy consumed (battery charged, EVDC charged, exported, load, EVAC charged) is below.
+  - With `load_positive: true`, each bar shows what the home used instead (see [Metrics options](#metrics-options)).
   - Hover or tap a bar for its figures.
   - In the current week or month, dashed bars add the solar and home forecast. Today's bar gets the rest of today. The days ahead that Home Assistant's solar forecast covers get a bar each (Forecast.Solar gives tomorrow), with the home's average day over the last 7 days.
   - Sigenergy's app also forecasts the battery and grid. Home Assistant has no such forecast, so the card doesn't show one. `show_forecast: false` hides the forecast.
@@ -372,6 +373,15 @@ With `load_positive: true`:
 - A **Total load** line adds up Home, EVAC and EVDC.
 - EVDC counts only while it charges the car.
 - Total load shows only when there is a charger.
+
+With `load_positive: true`, the Energy metrics bars show what the home used:
+
+- Above zero: the energy Home, EVAC and EVDC used, split by where it came from (solar, battery, EVDC, grid).
+- Below zero: what charged the battery (lighter), then what was exported (darker), each split by source, e.g. Solar → battery or Battery → grid.
+- Each colour is the source the energy came from.
+- The split is the same estimate as the Energy statistics diagram, from hourly data (daily for Year and Lifetime).
+- The tooltip lists Home, EVAC and EVDC under the split.
+- In the current week or month, the home's forecast stacks above, dashed. A dashed frame shows the day's solar, recorded and forecast. While the frame tops the bar, solar is expected to cover the day's use.
 
 The state of charge line:
 
