@@ -3686,11 +3686,31 @@ class SigenergyFlowCard extends HTMLElement {
         const id = this.config.metrics.soc && this.config.battery_present ? this._ent('battery_soc') : null;
         return id && this._has(id) ? id : null;
     }
-    // The power metrics' series: EVAC sums the second AC charger's power, [also], into the first's.
+    // The power metrics' series: EVAC sums the second AC charger's power, [also], into the first's. Grid is one line,
+    // import less export: the export sensor joins the import one as its [also], counted negative.
     _chartSpecs() {
         const second = this._ent('ac_charger_power_2');
-        return CHART_SERIES.map(s => ({ ...s, id: this._ent(s.key), ...(s.key === 'ac_charger_power' && this._has(second) ? { also: second } : {}) }))
+        const specs = CHART_SERIES.map(s => ({ ...s, id: this._ent(s.key), ...(s.key === 'ac_charger_power' && this._has(second) ? { also: second } : {}) }))
             .filter(s => s.id && (!s.optional || this._has(s.id)));
+        const imported = specs.find(s => s.key === 'grid_import_power'), exported = specs.find(s => s.key === 'grid_export_power');
+        if (imported && exported) {
+            Object.assign(imported, { also: exported.id, alsoSign: -1 });
+            specs.splice(specs.indexOf(exported), 1);
+        }
+        return specs;
+    }
+    _alsoFactor(spec) {
+        return this._chartFactor({ ...spec, id: spec.also }) * (spec.alsoSign ?? 1);
+    }
+    // The recorded state in force at [t]: the recorder keeps only changes.
+    _heldAt(points, t) {
+        if (!points.length || t < points[0].t) return null;
+        let lo = 0, hi = points.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (points[mid].t <= t) lo = mid; else hi = mid - 1;
+        }
+        return points[lo].v;
     }
     _series(data, ids) {
         const rows = new Map((data || []).filter(a => a?.length).map(a => [a[0].entity_id, a]));
@@ -3718,10 +3738,10 @@ class SigenergyFlowCard extends HTMLElement {
         });
         specs.forEach((spec, i) => {
             if (!spec.also) return;
-            const [extra] = this._series(data, [spec.also]), k = this._chartFactor({ ...spec, id: spec.also }), own = series[i].points;
+            const [extra] = this._series(data, [spec.also]), k = this._alsoFactor(spec), own = series[i].points;
             if (!extra.length) return;
             const times = [...new Set([...own, ...extra].map(p => p.t))].sort((a, b) => a - b);
-            series[i].points = times.map(t => ({ t, v: (this._valueAt(own, t) ?? 0) + (this._valueAt(extra, t) ?? 0) * k }));
+            series[i].points = times.map(t => ({ t, v: (this._heldAt(own, t) ?? 0) + (this._heldAt(extra, t) ?? 0) * k }));
         });
         // With home_includes_ac_charger, Home is the home series less the AC charger's, at each of their times.
         if (this._homeLessCharger()) {
@@ -3958,7 +3978,7 @@ class SigenergyFlowCard extends HTMLElement {
             }
             const v = this._num(spec.id), extra = spec.also ? this._num(spec.also) : null;
             if (v !== null || extra !== null)
-                live.series[i].points.push({ t, v: (v ?? 0) * this._chartFactor(spec) + (extra === null ? 0 : extra * this._chartFactor({ ...spec, id: spec.also })) });
+                live.series[i].points.push({ t, v: (v ?? 0) * this._chartFactor(spec) + (extra === null ? 0 : extra * this._alsoFactor(spec)) });
         });
         const home = live.home && this._homePower();
         if (home !== null && home !== undefined && live.home) live.home.points.push({ t, v: -home });
