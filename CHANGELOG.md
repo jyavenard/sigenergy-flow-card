@@ -2,6 +2,38 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v86-pre1
+
+Pre-release, for testing.
+
+- The Power and Energy metrics chart takes a height ([#37](https://github.com/jyavenard/sigenergy-flow-card/issues/37)).
+  - `metrics: { chart_height: 300 }` sets it in pixels, from 120 to 800.
+  - The default is 270 px, 100 px more than before.
+  - The curves and bars use the extra height. The labels keep their size.
+  - The chart's options go under `metrics:`. The `sigenergy-flow-metrics` card takes them at the root.
+- Power metrics shade each line down to zero. `metrics: { fill: false }` draws lines only.
+- `metrics: { load_positive: true }` draws the loads above zero ([#38](https://github.com/jyavenard/sigenergy-flow-card/issues/38)).
+  - Home, EVAC and EVDC go above zero, with their forecast.
+  - Battery charging and grid export stay below.
+  - With a charger, a **Total load** line adds them up.
+  - The SigenStor dialog's inverter chart follows the same option.
+- A line shows the battery's state of charge, on a right-hand axis from 0 to 100 %. `metrics: { soc: false }` hides it.
+- The solar forecast covers the whole day.
+  - Today's dashed solar line starts at midnight, behind the solar produced.
+  - Before now, the tooltip shows it as **Solar forecast**.
+  - A previous day shows its forecast too. It comes from the recorded history of the forecast's sensor for the current hour, from Forecast.Solar or Solcast.
+  - That needs the recorder's history, kept 10 days by default.
+- Grid is one line: import above zero, export below.
+  - It was two lines, one per sensor.
+  - The idle sensor's line could slope across a long time with no recorded change.
+- EVDC shows only while a vehicle is connected.
+  - A charger idling at a few watts no longer draws a line or counts in Total load.
+  - "charging" and "discharging" show from 25 W instead of 5 W.
+- The scale fits each side of zero separately. A day that stays mostly above zero uses most of the height.
+  - The gridlines are 1, 2 or 5 × 10ⁿ kW apart.
+  - The scale only grows during the day.
+- Home comes before EVAC in the legend and the tooltip.
+
 ## v85
 
 - The grid details show the grid sensor's voltage and current on each phase.
