@@ -3882,12 +3882,12 @@ class SigenergyFlowCard extends HTMLElement {
             home = { points: times.map(t => ({ t, v: Math.min(0, -series.reduce((sum, s) => sum + (this._valueAt(s.points, t) ?? 0), 0)) })), key: spec.key, color: spec.color, name: spec.name };
             series.push(home);
         }
-        // With load_positive and a charger, Total load is Home, EVAC and EVDC's charging summed.
+        // With a charger, Total load is Home, EVAC and EVDC's charging summed.
         let total = null;
         const loads = series.filter(s => FLIPPED.has(s.key));
-        if (this.config.metrics.load_positive && loads.some(s => s.key !== 'home_power')) {
+        if (loads.some(s => s.key !== 'home_power')) {
             const times = [...new Set(loads.flatMap(s => s.points.map(p => p.t)))].sort((a, b) => a - b);
-            total = { points: times.map(t => ({ t, v: this._loadTotal(loads, t) })), key: 'total_load', color: 'var(--c-total)', name: 'Total load', sign: -1, under: true, loads };
+            total = { points: times.map(t => ({ t, v: this._loadTotal(loads, t) })), key: 'total_load', color: 'var(--c-total)', name: 'Total load', under: true, loads };
             series.push(total);
         }
         const [socPoints] = socId ? this._series(data, [socId]) : [];
@@ -3904,7 +3904,7 @@ class SigenergyFlowCard extends HTMLElement {
         const rank = s => CHART_ORDER.indexOf(s.key);
         const series = [...[...live.series].sort((a, b) => rank(a) - rank(b)), ...(forecast?.series ?? []), ...(live.soc ? [live.soc] : [])];
         for (const s of series) {
-            if (FLIPPED.has(s.key)) s.sign = flip ? -1 : 1;
+            if (FLIPPED.has(s.key) || s.key === 'total_load') s.sign = flip ? -1 : 1;
             s.fill = fill && !s.axis && s.key !== 'total_load';
         }
         // The recorded series as [average]-minute means, worked out again at each redraw so today's last one follows now.

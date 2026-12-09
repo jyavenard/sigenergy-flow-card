@@ -186,6 +186,7 @@ Under SigenStor, the card shows how long the battery lasts at the current power,
 - **Power metrics**, for a day. The time axis runs from midnight to midnight, as in Sigenergy's app, and the lines run up to now. Sunrise and sunset times show below, for your Home Assistant location.
   - Power supplied (solar, battery discharging, grid import) is above zero. Power consumed (home, battery charging, grid export, EV charging) is below. This follows Sigenergy's app.
   - `load_positive: true` puts the loads above zero instead (see [Metrics options](#metrics-options)).
+  - With a charger, a **Total load** line adds up Home, EVAC and EVDC. EVDC counts only while it charges the car.
   - Each line is drawn from 1-minute averages of the readings. `metrics: { average: 0 }` draws every reading instead.
   - Each line is shaded down to zero.
   - The scale fits each side of zero separately. A day that stays mostly above zero uses most of the height.
@@ -368,11 +369,8 @@ The Power metrics chart's options go under `metrics:`.
 
 With `load_positive: true`:
 
-- Home, EVAC and EVDC are above zero.
+- Home, EVAC, EVDC and Total load are above zero.
 - Battery charging and grid export stay below.
-- A **Total load** line adds up Home, EVAC and EVDC.
-- EVDC counts only while it charges the car.
-- Total load shows only when there is a charger.
 
 With `load_positive: true`, the Energy metrics bars show what the home used:
 
