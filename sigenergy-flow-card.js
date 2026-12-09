@@ -969,9 +969,9 @@ class SigenergyFlowCard extends HTMLElement {
       .sun-times{display:flex;justify-content:space-between;gap:12px;margin-top:10px;padding:10px 15px;border-radius:24px;background:var(--pill);color:var(--pill-fg);font-size:12px}
       #chart,#pvChart{width:100%;height:170px;display:block;touch-action:pan-y}#chart{height:${this.config.metrics.chart_height}px}.muted{color:var(--muted);font-size:12px}
       .chart-wrap{position:relative}.gap{all:unset;cursor:pointer;color:#e0a030;margin-left:4px}.gap[hidden]{display:none}.note{position:fixed;z-index:20;max-width:270px;background:var(--tip);color:inherit;border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 6px 18px var(--tip-shadow)}.note[hidden]{display:none}.tip .gaptip{color:#d08a16;white-space:normal;max-width:250px}.busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}.busy[hidden]{display:none}.busy::after{content:'';width:22px;height:22px;border:2.5px solid var(--grid);border-top-color:var(--axis);border-radius:50%;animation:busy .8s linear infinite}@keyframes busy{to{transform:rotate(360deg)}}.led{animation:led 1.8s ease-in-out infinite}@keyframes led{0%,100%{opacity:.35}50%{opacity:1}}@media (prefers-reduced-motion:reduce){.led{animation:none}}
-      .tip{position:absolute;top:4px;z-index:3;pointer-events:none;background:var(--tip);border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;white-space:nowrap;box-shadow:0 6px 18px var(--tip-shadow);font-variant-numeric:tabular-nums}
+      .tip{position:absolute;top:4px;z-index:3;pointer-events:none;background:var(--tip);border:1px solid var(--tip-line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.3;white-space:nowrap;box-shadow:0 6px 18px var(--tip-shadow);font-variant-numeric:tabular-nums}
       .tip b{display:block;font-size:12px;color:var(--heading);margin-bottom:2px}
-      .tip div{display:flex;align-items:center;gap:6px}.tip span{margin-left:auto;padding-left:14px;color:var(--fg)}.tip em{font-style:normal;color:var(--muted)}
+      .tip div{display:flex;align-items:center;gap:6px}.tip span{margin-left:auto;padding-left:14px;color:var(--fg)}.tip em{font-style:normal;color:var(--muted)}.tip .rows{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;column-gap:6px}.tip .row{display:contents}.tip .rows span{margin:0;padding:0}.tip .rows .peak{padding-left:14px;text-align:right}.tip .rows .val{padding-left:12px;text-align:right}
       dialog{background:var(--dialog);color:var(--fg);border:1px solid var(--dialog-line);border-radius:16px;padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 32px);box-sizing:border-box;font-family:Roboto,Arial,sans-serif}
       dialog::backdrop{background:rgba(0,0,0,.6)}
       .dlg{padding:16px;display:flex;flex-direction:column;gap:14px}
@@ -4255,21 +4255,24 @@ class SigenergyFlowCard extends HTMLElement {
         // A forecast row follows its series' row.
         const ordered = [...rows.values()].filter(r => !r.after);
         for (const r of rows.values()) if (r.after) ordered.splice(ordered.findIndex(o => o.name === r.after) + 1 || ordered.length, 0, r);
-        const lines = ordered.map(r => {
+        // Each row's cells fill a grid's columns, the dot, the name and note, the peak and the value, so peaks and values
+        // line up from row to row.
+        const cells = ordered.map(r => {
             const note = r.note?.(r.v);
-            const line = document.createElement('div');
+            const line = Object.assign(document.createElement('div'), { className: 'row' });
             const dot = Object.assign(document.createElement('i'), { className: 'dot' });
             dot.style.background = r.color;
-            line.append(dot, String(r.name));
-            if (note) line.append(' ', Object.assign(document.createElement('em'), { textContent: note }));
+            const name = document.createElement('span');
+            name.append(String(r.name));
+            if (note) name.append(' ', Object.assign(document.createElement('em'), { textContent: note }));
             const value = r.digits !== undefined ? `${r.v.toFixed(r.digits)}${r.unit ? `${r.unit === '%' ? '' : ' '}${r.unit}` : ''}` : r.unit ? `${Math.abs(r.v).toFixed(2)} ${r.unit}` : formatPower(r.v);
-            const shown = Object.assign(document.createElement('span'), { textContent: value });
             // A period's peak, when it stands out from the mean.
-            if (r.peak !== undefined && Math.abs(r.peak - r.v) >= Math.max(.05, Math.abs(r.v) * .1))
-                shown.append(' ', Object.assign(document.createElement('em'), { textContent: `peak ${formatPower(r.peak)}` }));
-            line.append(shown);
+            const peak = r.peak !== undefined && Math.abs(r.peak - r.v) >= Math.max(.05, Math.abs(r.v) * .1) ? `▲${formatPower(r.peak)}` : '';
+            line.append(dot, name, Object.assign(document.createElement('em'), { className: 'peak', textContent: peak }), Object.assign(document.createElement('span'), { className: 'val', textContent: value }));
             return line;
         });
+        const lines = cells.length ? [Object.assign(document.createElement('div'), { className: 'rows' })] : [];
+        lines[0]?.append(...cells);
         // In a gap in the recording there are no readings to show.
         const gap = chart.gaps?.filter(g => g.start <= t && t < g.end) ?? [];
         if (gap.length) {
