@@ -2571,9 +2571,9 @@ class SigenergyFlowCard extends HTMLElement {
             const end = Date.now(), { start, data } = await this._history(ids, new Date(end - 24 * 3600e3));
             if (request !== svg._request) return;
             const buckets = this._inverterBuckets(data, ids, start, end, size);
-            // [least]: values at or below it are left out, the line broken there.
-            const line = (key, scale, least = -Infinity) => {
-                const points = buckets.filter(b => b && b[key] !== null && b[key] > least).map(b => ({ t: b.t, v: b[key] * scale }));
+            // [keep]: the values it refuses are left out, the line broken there.
+            const line = (key, scale, keep = () => true) => {
+                const points = buckets.filter(b => b && b[key] !== null && keep(b[key])).map(b => ({ t: b.t, v: b[key] * scale }));
                 const breaks = points.slice(1).map((p, i) => ({ start: points[i].t + 1, end: p.t - 1 })).filter(gap => gap.end - gap.start > size * 1.5);
                 const last = points.at(-1);
                 if (last && end - last.t > size * 1.5) breaks.push({ start: last.t + 1, end: Infinity });
@@ -2583,15 +2583,15 @@ class SigenergyFlowCard extends HTMLElement {
             // the loss, the battery's recorded power.
             const flowing = buckets.some(Boolean), k = batId ? -this._factor(batId) * this._batterySign() : 0;
             const charging = v => v > .005 ? 'discharging' : v < -.005 ? 'charging' : '';
-            const dcRan = buckets.some(b => b && Math.abs(b.dc) > .005);
+            // EVDC shows while it carries more than 25 W, as on Power metrics; load_positive draws its charging above 0.
+            const carrying = v => Math.abs(v) > .025, dcRan = buckets.some(b => b && carrying(b.dc));
             this._id('invLegendDc').hidden = !dcRan;
             const series = [
                 { ...line('input', 1), color: 'var(--c-solar)', name: 'Intake' },
-                { ...line('pv', 1, .005), color: 'var(--c-solar)', name: 'Solar DC', tipOnly: true },
+                { ...line('pv', 1, v => v > .005), color: 'var(--c-solar)', name: 'Solar DC', tipOnly: true },
                 ...(batId ? [flowing ? { ...line('bat', -1), color: 'var(--c-battery)', name: 'Battery', note: charging }
                     : { points: this._series(data, [batId])[0].map(p => ({ t: p.t, v: p.v * k })), color: 'var(--c-battery)', name: 'Battery', note: charging }] : []),
-                // load_positive draws EVDC's charging above 0, as on Power metrics.
-                ...(dcRan ? [{ ...line('dc', -1), color: 'var(--c-dc)', name: 'EVDC', note: v => v > .005 ? 'V2X' : v < -.005 ? 'charging' : '',
+                ...(dcRan ? [{ ...line('dc', -1, carrying), color: 'var(--c-dc)', name: 'EVDC', note: v => v > .025 ? 'V2X' : v < -.025 ? 'charging' : '',
                     ...(this.config.metrics.load_positive ? { sign: -1 } : {}) }] : []),
                 { ...line('ac', 1), color: 'var(--c-home)', name: 'AC', note: v => v > .005 ? 'output' : v < -.005 ? 'drawn' : '' },
                 { ...line('loss', 1), color: 'var(--c-loss)', name: 'Loss', note: v => v < -.005 ? 'negative: readings out of step' : '' },
@@ -3654,8 +3654,8 @@ class SigenergyFlowCard extends HTMLElement {
         this._id('legendBars').hidden = true;
         const balance = this._homeFromBalance();
         const specs = this._chartSpecs().filter(s => !(balance && s.key === 'home_power'));
-        const soc = this._chartSoc();
-        const ids = [...specs.map(s => s.id), ...specs.map(s => s.also).filter(Boolean), ...(soc ? [soc] : [])];
+        const soc = this._chartSoc(), presence = specs.some(s => s.key === 'dc_charger_power') ? this._dcPresenceIds() : [];
+        const ids = [...specs.map(s => s.id), ...specs.map(s => s.also).filter(Boolean), ...(soc ? [soc] : []), ...presence];
         this._text('chartTitle', past ? 'Power metrics' : 'Power metrics · Today');
         try {
             const [from, to] = past ? [past.start, past.end] : [];
@@ -3681,6 +3681,33 @@ class SigenergyFlowCard extends HTMLElement {
         }
         this._id('chartBusy').hidden = true;
         this._updateSunTimes();
+    }
+    _dcPresenceIds() {
+        return ['dc_charger_state', 'dc_charger_vehicle_soc'].map(key => this._ent(key)).filter(id => id && this._has(id));
+    }
+    // A vehicle is on the DC charger while its state says so, it carries more than 25 W, or it reports the vehicle's SOC.
+    _dcConnected(kw, state, soc) {
+        return Math.abs(kw) > .025 || DC_CONNECTED.has(dcStateKey(state)) || (soc ?? 0) > 0;
+    }
+    // Keeps [series]' points while a vehicle was connected, from the recorded DC charger state and vehicle SOC, each
+    // holding until its next change; the line breaks where none was.
+    _onlyConnected(series, data) {
+        const rows = new Map((data || []).filter(a => a?.length).map(a => [a[0].entity_id, a]));
+        const states = (rows.get(this._ent('dc_charger_state')) ?? []).map(r => ({ t: Date.parse(r.last_changed || r.last_updated), v: r.state }));
+        const [soc] = this._series(data, [this._ent('dc_charger_vehicle_soc')]);
+        const cursor = list => { let i = 0, v = null; return t => { while (i < list.length && list[i].t <= t) v = list[i++].v; return v; }; };
+        const stateAt = cursor(states), socAt = cursor(soc);
+        const kept = [], breaks = [];
+        let gap = false;
+        for (const p of series.points) {
+            if (!this._dcConnected(p.v, stateAt(p.t), socAt(p.t))) { gap = true; continue; }
+            if (gap && kept.length) breaks.push({ start: kept[kept.length - 1].t, end: p.t });
+            gap = false;
+            kept.push(p);
+        }
+        if (gap && kept.length) breaks.push({ start: kept[kept.length - 1].t, end: Infinity });
+        series.points = kept;
+        series.breaks = breaks;
     }
     _chartSoc() {
         const id = this.config.metrics.soc && this.config.battery_present ? this._ent('battery_soc') : null;
@@ -3723,7 +3750,7 @@ class SigenergyFlowCard extends HTMLElement {
         const notes = {
             Battery: v => v > .005 ? 'discharging' : v < -.005 ? 'charging' : '',
             Grid: v => v > .005 ? 'import' : v < -.005 ? 'export' : '',
-            EVDC: v => v > .005 ? 'discharging' : v < -.005 ? 'charging' : '',
+            EVDC: v => v > .025 ? 'discharging' : v < -.025 ? 'charging' : '',
         };
         const series = this._series(data, specs.map(s => s.id)).map((points, i) => {
             // Scale W/MW to kW, flip the consumers' sign, and apply battery_power_invert to the battery series.
@@ -3743,6 +3770,8 @@ class SigenergyFlowCard extends HTMLElement {
             const times = [...new Set([...own, ...extra].map(p => p.t))].sort((a, b) => a - b);
             series[i].points = times.map(t => ({ t, v: (this._heldAt(own, t) ?? 0) + (this._heldAt(extra, t) ?? 0) * k }));
         });
+        const dc = series[specs.findIndex(s => s.key === 'dc_charger_power')];
+        if (dc) this._onlyConnected(dc, data);
         // With home_includes_ac_charger, Home is the home series less the AC charger's, at each of their times.
         if (this._homeLessCharger()) {
             const at = key => series[specs.findIndex(s => s.key === key)];
@@ -3919,7 +3948,7 @@ class SigenergyFlowCard extends HTMLElement {
     }
     // Total load at [t], in Sigenergy's sign (negative), from [loads]: EVDC counts only while charging.
     _loadTotal(loads, t) {
-        return loads.reduce((sum, s) => sum + Math.min(0, this._valueAt(s.points, t) ?? 0), 0);
+        return loads.reduce((sum, s) => s.breaks?.some(b => b.start < t && t < b.end) ? sum : sum + Math.min(0, this._valueAt(s.points, t) ?? 0), 0);
     }
     // Each hour's energy (kWh) is its average power, placed at the middle of the hour. A missing hour between the first
     // and the last breaks the line. With [night], the hours before the first and after the last are night: nothing.
@@ -3976,9 +4005,17 @@ class SigenergyFlowCard extends HTMLElement {
                 if (home !== null) live.series[i].points.push({ t, v: -home });
                 return;
             }
-            const v = this._num(spec.id), extra = spec.also ? this._num(spec.also) : null;
-            if (v !== null || extra !== null)
-                live.series[i].points.push({ t, v: (v ?? 0) * this._chartFactor(spec) + (extra === null ? 0 : extra * this._alsoFactor(spec)) });
+            const v = this._num(spec.id), extra = spec.also ? this._num(spec.also) : null, s = live.series[i];
+            if (v === null && extra === null) return;
+            const point = { t, v: (v ?? 0) * this._chartFactor(spec) + (extra === null ? 0 : extra * this._alsoFactor(spec)) };
+            // EVDC without a vehicle: the line breaks until one is connected.
+            const open = s.breaks?.find(b => b.end === Infinity);
+            if (spec.key === 'dc_charger_power' && !this._dcConnected(point.v, this._hass.states[this._ent('dc_charger_state')]?.state, this._num(this._ent('dc_charger_vehicle_soc')))) {
+                if (!open && s.points.length) (s.breaks ??= []).push({ start: s.points[s.points.length - 1].t, end: Infinity });
+                return;
+            }
+            if (open) open.end = t;
+            s.points.push(point);
         });
         const home = live.home && this._homePower();
         if (home !== null && home !== undefined && live.home) live.home.points.push({ t, v: -home });
