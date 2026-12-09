@@ -2,6 +2,14 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v86-pre4
+
+- Total load no longer climbs before a charger starts ([#38](https://github.com/jyavenard/sigenergy-flow-card/issues/38)).
+  - A charger recorded at 0 overnight, then at 3.16 kW at 07:30, made Total load rise slowly to 3.2 kW over the night.
+  - Each recorded value now holds until the next one.
+  - The same fix applies to HOME computed without a home sensor, and to `home_includes_ac_charger`.
+- The Total load line shows whenever there is a charger, not only with `load_positive`. By default it's below zero, with the other loads.
+
 ## v86-pre3
 
 - With `load_positive`, the Energy metrics bars show what the home used, and where it came from.
