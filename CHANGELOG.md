@@ -2,6 +2,19 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v86-pre3
+
+- With `load_positive`, the Energy metrics bars show what the home used, and where it came from.
+  - Above zero: the energy Home, EVAC and EVDC used, split into From solar, From battery, From EVDC and From grid.
+  - Below zero: what charged the battery (lighter), then what was exported (darker), each split by source, e.g. Solar → battery or Battery → grid.
+  - Each colour is the source the energy came from.
+  - The split is the same estimate as the Energy statistics diagram, from hourly data (daily for Year and Lifetime).
+  - In the current week or month, a dashed frame shows the day's solar, recorded and forecast. While it tops the bar, solar is expected to cover the day's use.
+- The Energy metrics bars fit each side of zero, as Power metrics do.
+- Pointing at a curve, or at a bar segment, highlights its row in the tooltip.
+- Forecast rows in the tooltips have a dashed key, as the chart draws them.
+- The tooltip shows a time range only for periods longer than a minute, wide enough to point at.
+
 ## v86-pre2
 
 - Power metrics draw 1-minute averages instead of every reading, so the lines are much less jagged.
