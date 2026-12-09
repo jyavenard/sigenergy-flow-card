@@ -1011,7 +1011,7 @@ class SigenergyFlowCard extends HTMLElement {
       .chart-wrap{position:relative}.gap{all:unset;cursor:pointer;color:#e0a030;margin-left:4px}.gap[hidden]{display:none}.note{position:fixed;z-index:20;max-width:270px;background:var(--tip);color:inherit;border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 6px 18px var(--tip-shadow)}.note[hidden]{display:none}.tip .gaptip{color:#d08a16;white-space:normal;max-width:250px}.busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}.busy[hidden]{display:none}.busy::after{content:'';width:22px;height:22px;border:2.5px solid var(--grid);border-top-color:var(--axis);border-radius:50%;animation:busy .8s linear infinite}@keyframes busy{to{transform:rotate(360deg)}}.led{animation:led 1.8s ease-in-out infinite}@keyframes led{0%,100%{opacity:.35}50%{opacity:1}}@media (prefers-reduced-motion:reduce){.led{animation:none}}
       .tip{position:absolute;top:4px;z-index:3;pointer-events:none;background:var(--tip);border:1px solid var(--tip-line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.3;white-space:nowrap;box-shadow:0 6px 18px var(--tip-shadow);font-variant-numeric:tabular-nums}
       .tip b{display:block;font-size:12px;color:var(--heading);margin-bottom:2px}
-      .tip div{display:flex;align-items:center;gap:6px}.tip span{margin-left:auto;padding-left:14px;color:var(--fg)}.tip em{font-style:normal;color:var(--muted)}.tip .rows{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;column-gap:6px}.tip .row{display:contents}.tip .rows span{margin:0;padding:0}.tip .rows .peak{padding-left:14px;text-align:right}.tip .rows .val{padding-left:12px;text-align:right}.tip .part span{color:var(--muted)}.tip .rows .dash{width:10px}
+      .tip div{display:flex;align-items:center;gap:6px}.tip span{margin-left:auto;padding-left:14px;color:var(--fg)}.tip em{font-style:normal;color:var(--muted)}.tip .rows{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;column-gap:6px}.tip .row{display:contents}.tip .rows span{margin:0;padding:0}.tip .rows .peak{padding-left:14px;text-align:right}.tip .rows .val{padding-left:12px;text-align:right}.tip .part span{color:var(--muted)}.tip .rows .dash{width:10px}.tip .hl span,.tip .hl em{font-weight:700;color:var(--heading)}.tip .rows.focus .row:not(.hl)>*{opacity:.45}
       dialog{background:var(--dialog);color:var(--fg);border:1px solid var(--dialog-line);border-radius:16px;padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 32px);box-sizing:border-box;font-family:Roboto,Arial,sans-serif}
       dialog::backdrop{background:rgba(0,0,0,.6)}
       .dlg{padding:16px;display:flex;flex-direction:column;gap:14px}
@@ -3522,6 +3522,8 @@ class SigenergyFlowCard extends HTMLElement {
         const every = [1, 2, 5, 10, 20, 50].find(n => slotWidth * n >= 26) ?? 100;
         slots.forEach((slot, i) => {
             const cx = left + slotWidth * (i + .5);
+            slot.segments = [];
+            slot.across = [cx - barWidth / 2 - 2, cx + barWidth / 2 + 2];
             // The recorded energy, then the forecast stacked beyond it, dashed.
             for (const [list, sign] of [[up, 1], [down, -1]]) {
                 let base = 0;
@@ -3530,12 +3532,14 @@ class SigenergyFlowCard extends HTMLElement {
                         const v = forecast ? slot.forecast?.[s.index] : slot.values[s.index];
                         if (!(v > .005)) continue;
                         const a = y(sign * base), b = y(sign * (base + v));
+                        slot.segments.push({ index: s.index, forecast, top: Math.min(a, b), bottom: Math.max(a, b) });
                         add('rect', { x: (cx - barWidth / 2).toFixed(1), y: Math.min(a, b).toFixed(1), width: barWidth.toFixed(1), height: Math.max(.5, Math.abs(b - a)).toFixed(1), fill: s.color,
                             ...(forecast ? { 'fill-opacity': .18, stroke: s.color, 'stroke-width': 1.2, 'stroke-dasharray': '3 2' } : {}) });
                         base += v;
                     }
             }
             // The day's solar, recorded and forecast, framing the bar: the home's use is covered while the frame tops it.
+            slot.frame = slot.outline > .005 ? { top: y(slot.outline), bottom: y(0) } : null;
             if (slot.outline > .005) add('rect', { x: (cx - barWidth / 2 - 2).toFixed(1), y: y(slot.outline).toFixed(1), width: (barWidth + 4).toFixed(1), height: (y(0) - y(slot.outline)).toFixed(1),
                 fill: 'none', stroke: 'var(--c-solar)', 'stroke-width': 1.4, 'stroke-dasharray': '4 3' });
             if (i % every === 0) add('text', { x: cx, y: height - 8, fill: 'var(--axis)', 'font-size': 10, 'text-anchor': 'middle' }, slot.label);
@@ -3543,7 +3547,7 @@ class SigenergyFlowCard extends HTMLElement {
             slot.gaps = this._gapsIn(slot.t, slot.end);
             if (slot.gaps.length) add('text', { x: cx, y: Math.max(10, y(total(slot, up)) - 4), fill: '#e0a030', 'font-size': 11, 'text-anchor': 'middle' }, '⚠');
         });
-        svg._chart = { bars: true, slots, series, width, left, right, slotWidth, cursor, top: y(max), bottom: y(low) };
+        svg._chart = { bars: true, slots, series, width, height, left, right, slotWidth, cursor, top: y(max), bottom: y(low) };
         if (svg._lastHover !== undefined) this._hoverBar(svg, svg._tip, svg._lastHover);
     }
     _hoverBar(svg, tip, i) {
@@ -3553,19 +3557,24 @@ class SigenergyFlowCard extends HTMLElement {
         for (const [k, v] of Object.entries({ x, width: chart.slotWidth, y: chart.top, height: chart.bottom - chart.top, display: 'inline' })) chart.cursor.setAttribute(k, v);
         // Rows on the chart tooltip's grid. With load_positive, the home's use by consumer follows, muted and without a key:
         // the bar has no segment of its own for them.
-        const row = (color, name, note, v, part = false) => {
-            const line = Object.assign(document.createElement('div'), { className: part ? 'row part' : 'row' }), dot = swatch(color, note === 'forecast');
+        // The segment under the pointer, else the solar frame around it; nothing beside the bar.
+        const at = svg._lastHoverY, on = at !== undefined && slot.across && svg._lastHoverX >= slot.across[0] && svg._lastHoverX <= slot.across[1];
+        const hit = !on ? null : slot.segments?.find(g => at >= g.top - 1 && at <= g.bottom + 1)
+            ?? (slot.frame && at >= slot.frame.top - 2 && at <= slot.frame.bottom ? 'frame' : null);
+        const row = (color, name, note, v, part = false, highlight = false) => {
+            const line = Object.assign(document.createElement('div'), { className: `row${part ? ' part' : ''}${highlight ? ' hl' : ''}` }), dot = swatch(color, note === 'forecast');
             const label = document.createElement('span');
             label.append(name);
             if (note) label.append(' ', Object.assign(document.createElement('em'), { textContent: note }));
             line.append(dot, label, document.createElement('em'), Object.assign(document.createElement('span'), { className: 'val', textContent: `${v.toFixed(2)} kWh` }));
             return line;
         };
-        const cells = [...chart.series.filter(s => slot.values[s.index] > .005).map(s => row(s.color, s.name, '', slot.values[s.index])),
+        const lit = (s, forecast) => hit && hit !== 'frame' && hit.index === s.index && hit.forecast === forecast;
+        const cells = [...chart.series.filter(s => slot.values[s.index] > .005).map(s => row(s.color, s.name, '', slot.values[s.index], false, lit(s, false))),
             ...(slot.parts ?? []).filter(p => p.v > .005).map(p => row('transparent', p.name, '', p.v, true)),
-            ...chart.series.filter(s => slot.forecast?.[s.index] > .005).map(s => row(s.color, s.name, 'forecast', slot.forecast[s.index])),
-            ...(slot.outline > .005 ? [row('var(--c-solar)', 'Solar', 'forecast', slot.outline)] : [])];
-        const lines = cells.length ? [Object.assign(document.createElement('div'), { className: 'rows' })] : [];
+            ...chart.series.filter(s => slot.forecast?.[s.index] > .005).map(s => row(s.color, s.name, 'forecast', slot.forecast[s.index], false, lit(s, true))),
+            ...(slot.outline > .005 ? [row('var(--c-solar)', 'Solar', 'forecast', slot.outline, false, hit === 'frame')] : [])];
+        const lines = cells.length ? [Object.assign(document.createElement('div'), { className: cells.some(c => c.classList.contains('hl')) ? 'rows focus' : 'rows' })] : [];
         lines[0]?.append(...cells);
         if (slot.gaps?.length) {
             const line = Object.assign(document.createElement('div'), { className: 'gaptip', textContent: `⚠ No data recorded: ${this._gapText(slot.gaps)}` });
@@ -4248,7 +4257,7 @@ class SigenergyFlowCard extends HTMLElement {
             return dot;
         });
         cursor.append(...dots.filter((dot, i) => series[i].under), ...dots.filter((dot, i) => !series[i].under));
-        svg._chart = { series, start, end, now, width, left, right, x, y, yRight, top: upper, bottom: lower, cursor, line, dots, gaps, period: window?.period };
+        svg._chart = { series, start, end, now, width, height, left, right, x, y, yRight, top: upper, bottom: lower, cursor, line, dots, gaps, period: window?.period };
         if (svg._lastHover !== undefined) this._hoverAt(svg, svg._tip, svg._lastHover);
     }
     // The point at exactly [t], if any.
@@ -4280,6 +4289,9 @@ class SigenergyFlowCard extends HTMLElement {
         const ux = (e.clientX - rect.left) * chart.width / rect.width;
         if (ux < chart.left || ux > chart.right) return this._hideHover(svg, tip);
         svg._tip = tip;
+        // The pointer's position picks out the dot or bar segment it is on, whose tooltip row stands out.
+        svg._lastHoverX = ux;
+        svg._lastHoverY = (e.clientY - rect.top) * chart.height / rect.height;
         if (chart.bars) {
             svg._lastHover = Math.min(chart.slots.length - 1, Math.floor((ux - chart.left) / chart.slotWidth));
             return this._hoverBar(svg, tip, svg._lastHover);
@@ -4300,20 +4312,28 @@ class SigenergyFlowCard extends HTMLElement {
         chart.line.setAttribute('y1', chart.top);
         chart.line.setAttribute('y2', chart.bottom);
         // Up to now the recorded series are read, after it the forecast ones.
-        const rows = new Map(), ahead = t > chart.now;
+        const rows = new Map(), ahead = t > chart.now, heights = [];
         chart.series.forEach((s, i) => {
             // A forecast for the whole day is also read before now, as the forecast.
             const v = (s.whole || !!s.forecast === ahead) && !s.breaks?.some(b => b.start < t && t < b.end) ? this._valueAt(s.points, t) : null;
             chart.dots[i].setAttribute('display', v === null || s.tipOnly ? 'none' : 'inline');
             if (v === null) return;
             chart.dots[i].setAttribute('cx', px);
-            chart.dots[i].setAttribute('cy', (s.axis === 'right' ? chart.yRight : chart.y)(v * (s.sign ?? 1)));
+            heights[i] = (s.axis === 'right' ? chart.yRight : chart.y)(v * (s.sign ?? 1));
+            chart.dots[i].setAttribute('cy', heights[i]);
             const early = s.whole && !ahead, name = early ? `${s.name} forecast` : s.name;
             const row = rows.get(name) ?? { ...s, name, v: 0, ...(early ? { after: s.name } : {}) };
             row.v += v;
             row.peak = chart.period && !s.unit ? this._pointAt(s.points, t)?.peak : undefined;
             rows.set(name, row);
+            s._row = name;
         });
+        // The dot the pointer is on, within 10 px: its row stands out and the dot grows.
+        const off = h => Math.hypot(px - svg._lastHoverX, h - svg._lastHoverY);
+        const near = svg._lastHoverY === undefined ? -1 : heights.reduce((best, h, i) => h === undefined || chart.series[i].tipOnly || off(h) > 10
+            || (best >= 0 && off(heights[best]) <= off(h)) ? best : i, -1);
+        chart.dots.forEach((dot, i) => dot.setAttribute('r', i === near ? 5.5 : 3.5));
+        if (near >= 0) rows.get(chart.series[near]._row).highlight = true;
         chart.cursor.setAttribute('display', 'inline');
         const clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: this._zone });
         // A period's range shows when it spans more than the clock's minute and at least 2 pixels, enough for the pointer
@@ -4328,7 +4348,7 @@ class SigenergyFlowCard extends HTMLElement {
         // line up from row to row.
         const cells = ordered.map(r => {
             const note = r.note?.(r.v);
-            const line = Object.assign(document.createElement('div'), { className: 'row' });
+            const line = Object.assign(document.createElement('div'), { className: r.highlight ? 'row hl' : 'row' });
             const dot = swatch(r.color, r.forecast);
             const name = document.createElement('span');
             name.append(String(r.name));
@@ -4339,7 +4359,7 @@ class SigenergyFlowCard extends HTMLElement {
             line.append(dot, name, Object.assign(document.createElement('em'), { className: 'peak', textContent: peak }), Object.assign(document.createElement('span'), { className: 'val', textContent: value }));
             return line;
         });
-        const lines = cells.length ? [Object.assign(document.createElement('div'), { className: 'rows' })] : [];
+        const lines = cells.length ? [Object.assign(document.createElement('div'), { className: cells.some(c => c.classList.contains('hl')) ? 'rows focus' : 'rows' })] : [];
         lines[0]?.append(...cells);
         // In a gap in the recording there are no readings to show.
         const gap = chart.gaps?.filter(g => g.start <= t && t < g.end) ?? [];
@@ -4364,7 +4384,7 @@ class SigenergyFlowCard extends HTMLElement {
         if (over > 0) tip.style.top = `${box.top - tip.offsetParent.getBoundingClientRect().top - Math.min(over, box.top - card.top - 8)}px`;
     }
     _hideHover(svg, tip) {
-        svg._lastHover = undefined;
+        svg._lastHover = svg._lastHoverX = svg._lastHoverY = undefined;
         tip.hidden = true;
         if (svg._chart) svg._chart.cursor.setAttribute('display', 'none');
     }
