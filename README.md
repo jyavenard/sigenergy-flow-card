@@ -187,6 +187,7 @@ Under SigenStor, the card shows how long the battery lasts at the current power,
   - Power supplied (solar, battery discharging, grid import) is above zero. Power consumed (home, battery charging, grid export, EV charging) is below. This follows Sigenergy's app.
   - `load_positive: true` puts the loads above zero instead (see [Metrics options](#metrics-options)).
   - Each line is shaded down to zero.
+  - The scale fits each side of zero separately. A day that stays mostly above zero uses most of the height.
   - EVDC shows only while a vehicle is connected. The card reads that from the DC charger's state, its power (above 25 W) or the vehicle's SOC.
   - A line shows the battery's state of charge, on a right-hand axis.
   - Hover or tap the chart to see every value at that time.
@@ -374,7 +375,6 @@ The state of charge line:
 
 - It reads `battery_soc`.
 - Its axis is on the right, from 0 to 100 %.
-- 50 % is level with 0 kW.
 - 50 % is level with 0 kW.
 
 ```yaml

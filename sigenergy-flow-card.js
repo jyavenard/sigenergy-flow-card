@@ -4059,22 +4059,35 @@ class SigenergyFlowCard extends HTMLElement {
             const low = Math.floor(least / gap) * gap;
             return { low, max: low + 2 * gap, places: [gap, low].reduce((d, v) => { while (d < 4 && Math.abs(Math.round(v * 10 ** d) - v * 10 ** d) > 1e-6) d++; return d; }, 0) };
         };
-        // A signed chart's limit is rounded up to a half, whole, 5, 10, 50… kW, as in Sigenergy's app, so the labels are exact.
-        const peak = Math.max(1, extent(values)[1]), step = 10 ** Math.floor(Math.log10(peak)) / 2;
-        let max = top ?? (signed ? Math.ceil(peak / step - 1e-9) * step : Math.ceil(peak));
-        let low = 0, places = null;
+        const decimals = v => { let d = 0; while (d < 4 && Math.abs(Math.round(v * 10 ** d) - v * 10 ** d) > 1e-6) d++; return d; };
+        const peak = Math.max(1, extent(values)[1]);
+        let max = top ?? Math.ceil(peak), low = signed && top ? -top : 0, places = null, ticks;
+        if (signed && !top) {
+            // A labelled gridline every step of 1, 2 or 5 × 10ⁿ, the smallest that spans the larger side in 4. Each side
+            // ends at the next half step past its own peak, one at least, so a chart mostly on one side uses the height. A
+            // peak up to 5 % of a half step past one runs into the margin rather than adding another.
+            const signedValues = drawn.flatMap(s => s.points.map(p => p.v * (s.sign ?? 1)));
+            let [least, most] = signedValues.length ? extent(signedValues) : [0, 0];
+            if (Math.max(most, -least) < 1) { if (most >= -least) most = 1; else least = -1; }
+            let unit = null;
+            for (let e = 10 ** Math.floor(Math.log10(peak / 4)); !unit; e *= 10) unit = [1, 2, 5].map(m => m * e).find(u => Math.ceil(peak / u - .05) <= 4);
+            const half = unit / 2, steps = v => Math.max(1, Math.ceil(v / half - .05));
+            [max, low] = [steps(most) * half, -steps(-least) * half];
+            ticks = [];
+            for (let k = Math.ceil(low / unit - 1e-9); k * unit <= max + 1e-9; k++) ticks.push(k * unit);
+        }
         if (window?.fit && values.length) {
             ({ low, max, places } = span(...extent(drawn.flatMap(s => s.points.map(p => p.v)))));
         }
         const left = 38, right = width - (righted.length ? 40 : 12);
         const x = t => left + (right - left) * (t - start) / Math.max(1, end - start);
-        const tall = height - 40, y = signed ? v => 13 + tall / 2 - tall / 2 * v / max : v => 13 + tall - tall * (v - low) / (max - low);
-        for (const v of signed ? [-max, 0, max] : [low, (low + max) / 2, max]) {
+        const tall = height - 40, y = v => 13 + tall - tall * (v - low) / (max - low);
+        for (const v of ticks ?? (signed ? [-max, 0, max] : [low, (low + max) / 2, max])) {
             add('line', { x1: left, y1: y(v), x2: right, y2: y(v), stroke: 'var(--grid)', 'stroke-dasharray': '3 5' });
-            add('text', { x: 2, y: y(v) + 4, fill: 'var(--axis)', 'font-size': 10 }, v.toFixed(places ?? (max < 10 && v % 1 ? 1 : 0)));
+            add('text', { x: 2, y: y(v) + 4, fill: 'var(--axis)', 'font-size': 10 }, (Math.abs(v) < 1e-9 ? 0 : v).toFixed(places ?? (ticks ? decimals(v) : max < 10 && v % 1 ? 1 : 0)));
         }
-        // A right-hand axis, for series with [axis: 'right'], fitted to their data on the same three lines.
-        const upper = y(max), lower = signed ? y(-max) : y(low);
+        // A right-hand axis, for series with [axis: 'right'], fitted to their data.
+        const upper = y(max), lower = y(low);
         let yRight = null;
         if (righted.length) {
             // A percentage tops out at 100, its labels a tenth apart or more.
