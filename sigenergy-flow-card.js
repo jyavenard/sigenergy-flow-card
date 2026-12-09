@@ -3871,7 +3871,7 @@ class SigenergyFlowCard extends HTMLElement {
             const house = at('home_power'), charger = at('ac_charger_power');
             if (house && charger) {
                 const times = [...new Set([...house.points, ...charger.points].map(p => p.t))].sort((a, b) => a - b).filter(t => t >= house.points[0]?.t);
-                house.points = times.map(t => ({ t, v: Math.min(0, this._valueAt(house.points, t) - Math.min(0, this._valueAt(charger.points, t) ?? 0)) }));
+                house.points = times.map(t => ({ t, v: Math.min(0, this._heldAt(house.points, t) - Math.min(0, this._heldAt(charger.points, t) ?? 0)) }));
             }
         }
         // Without a home entity, Home is the balance of the other series at each of their times.
@@ -3879,7 +3879,7 @@ class SigenergyFlowCard extends HTMLElement {
         if (this._homeFromBalance()) {
             const times = [...new Set(series.flatMap(s => s.points.map(p => p.t)))].sort((a, b) => a - b);
             const spec = CHART_SERIES.find(s => s.key === 'home_power');
-            home = { points: times.map(t => ({ t, v: Math.min(0, -series.reduce((sum, s) => sum + (this._valueAt(s.points, t) ?? 0), 0)) })), key: spec.key, color: spec.color, name: spec.name };
+            home = { points: times.map(t => ({ t, v: Math.min(0, -series.reduce((sum, s) => sum + (this._heldAt(s.points, t) ?? 0), 0)) })), key: spec.key, color: spec.color, name: spec.name };
             series.push(home);
         }
         // With a charger, Total load is Home, EVAC and EVDC's charging summed.
@@ -4073,9 +4073,10 @@ class SigenergyFlowCard extends HTMLElement {
         if (breaks.some(b => b.end === Infinity) && out.length) gaps.push({ start: out[out.length - 1].t, end: Infinity });
         return { ...s, points: out, breaks: gaps };
     }
-    // Total load at [t], in Sigenergy's sign (negative), from [loads]: EVDC counts only while charging.
+    // Total load at [t], in Sigenergy's sign (negative), from [loads], each recorded state held until the next: EVDC
+    // counts only while charging.
     _loadTotal(loads, t) {
-        return loads.reduce((sum, s) => s.breaks?.some(b => b.start < t && t < b.end) ? sum : sum + Math.min(0, this._valueAt(s.points, t) ?? 0), 0);
+        return loads.reduce((sum, s) => s.breaks?.some(b => b.start < t && t < b.end) ? sum : sum + Math.min(0, this._heldAt(s.points, t) ?? 0), 0);
     }
     // Each hour's energy (kWh) is its average power, placed at the middle of the hour. A missing hour between the first
     // and the last breaks the line. With [night], the hours before the first and after the last are night: nothing.
