@@ -603,6 +603,12 @@ const statLabel = (range, date, zone, format = { order: 'YMD', sep: '-' }) => {
 const DATE_FORMAT = /^(DD|MM|YYYY|YY)([^A-Za-z0-9])(DD|MM|YYYY|YY)\2(DD|MM|YYYY|YY)$/;
 
 // Power given in kW, shown as W below 1 kW and MW from 1000 kW.
+// A tooltip row's key: a dot, or a dash for a forecast, as the chart draws it.
+const swatch = (color, dashed) => {
+    const key = Object.assign(document.createElement('i'), { className: dashed ? 'dash' : 'dot' });
+    if (dashed) key.style.borderTopColor = color; else key.style.background = color;
+    return key;
+};
 // The decimals [v] needs, up to 4.
 const decimalsOf = v => { let d = 0; while (d < 4 && Math.abs(Math.round(v * 10 ** d) - v * 10 ** d) > 1e-6) d++; return d; };
 // A value axis spanning [least, most] either side of 0: a labelled gridline every step of 1, 2 or 5 × 10ⁿ, the smallest
@@ -1005,7 +1011,7 @@ class SigenergyFlowCard extends HTMLElement {
       .chart-wrap{position:relative}.gap{all:unset;cursor:pointer;color:#e0a030;margin-left:4px}.gap[hidden]{display:none}.note{position:fixed;z-index:20;max-width:270px;background:var(--tip);color:inherit;border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 6px 18px var(--tip-shadow)}.note[hidden]{display:none}.tip .gaptip{color:#d08a16;white-space:normal;max-width:250px}.busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}.busy[hidden]{display:none}.busy::after{content:'';width:22px;height:22px;border:2.5px solid var(--grid);border-top-color:var(--axis);border-radius:50%;animation:busy .8s linear infinite}@keyframes busy{to{transform:rotate(360deg)}}.led{animation:led 1.8s ease-in-out infinite}@keyframes led{0%,100%{opacity:.35}50%{opacity:1}}@media (prefers-reduced-motion:reduce){.led{animation:none}}
       .tip{position:absolute;top:4px;z-index:3;pointer-events:none;background:var(--tip);border:1px solid var(--tip-line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.3;white-space:nowrap;box-shadow:0 6px 18px var(--tip-shadow);font-variant-numeric:tabular-nums}
       .tip b{display:block;font-size:12px;color:var(--heading);margin-bottom:2px}
-      .tip div{display:flex;align-items:center;gap:6px}.tip span{margin-left:auto;padding-left:14px;color:var(--fg)}.tip em{font-style:normal;color:var(--muted)}.tip .rows{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;column-gap:6px}.tip .row{display:contents}.tip .rows span{margin:0;padding:0}.tip .rows .peak{padding-left:14px;text-align:right}.tip .rows .val{padding-left:12px;text-align:right}.tip .part span{color:var(--muted)}
+      .tip div{display:flex;align-items:center;gap:6px}.tip span{margin-left:auto;padding-left:14px;color:var(--fg)}.tip em{font-style:normal;color:var(--muted)}.tip .rows{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;column-gap:6px}.tip .row{display:contents}.tip .rows span{margin:0;padding:0}.tip .rows .peak{padding-left:14px;text-align:right}.tip .rows .val{padding-left:12px;text-align:right}.tip .part span{color:var(--muted)}.tip .rows .dash{width:10px}
       dialog{background:var(--dialog);color:var(--fg);border:1px solid var(--dialog-line);border-radius:16px;padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 32px);box-sizing:border-box;font-family:Roboto,Arial,sans-serif}
       dialog::backdrop{background:rgba(0,0,0,.6)}
       .dlg{padding:16px;display:flex;flex-direction:column;gap:14px}
@@ -3548,8 +3554,7 @@ class SigenergyFlowCard extends HTMLElement {
         // Rows on the chart tooltip's grid. With load_positive, the home's use by consumer follows, muted and without a key:
         // the bar has no segment of its own for them.
         const row = (color, name, note, v, part = false) => {
-            const line = Object.assign(document.createElement('div'), { className: part ? 'row part' : 'row' }), dot = Object.assign(document.createElement('i'), { className: 'dot' });
-            dot.style.background = color;
+            const line = Object.assign(document.createElement('div'), { className: part ? 'row part' : 'row' }), dot = swatch(color, note === 'forecast');
             const label = document.createElement('span');
             label.append(name);
             if (note) label.append(' ', Object.assign(document.createElement('em'), { textContent: note }));
@@ -4324,8 +4329,7 @@ class SigenergyFlowCard extends HTMLElement {
         const cells = ordered.map(r => {
             const note = r.note?.(r.v);
             const line = Object.assign(document.createElement('div'), { className: 'row' });
-            const dot = Object.assign(document.createElement('i'), { className: 'dot' });
-            dot.style.background = r.color;
+            const dot = swatch(r.color, r.forecast);
             const name = document.createElement('span');
             name.append(String(r.name));
             if (note) name.append(' ', Object.assign(document.createElement('em'), { textContent: note }));
