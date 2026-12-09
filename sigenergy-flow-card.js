@@ -421,7 +421,9 @@ const PERIODS = { day: 'Day', last_7_days: 'Last 7 days', week: 'Week', month: '
 const DAILY_BARS = new Set(['Week', 'Last 7 days', 'Month']);
 // The card's parts; the standalone cards each show one (SOLO_CARDS).
 const PARTS = ['scene', 'battery', 'tiles', 'metrics', 'sankey'];
-const METRICS_DEFAULTS = { chart_height: 270, fill: true, load_positive: false, soc: true };
+const METRICS_DEFAULTS = { chart_height: 270, fill: true, load_positive: false, soc: true, average: 1 };
+// Power metrics' averaging periods, in minutes; 0 draws every reading.
+const AVERAGES = [0, 1, 2, 5, 10, 15, 30, 60];
 // Energy metrics bars, with the names in Sigenergy's app: [at] is the index in STAT_SOURCES (for [source]) or
 // STAT_SINKS, stacked in this order from 0 outwards. Charging and export are darker than discharging and import.
 const BAR_SERIES = [
@@ -651,6 +653,7 @@ class SigenergyFlowCard extends HTMLElement {
         if (metrics.chart_height !== undefined && !(Number.isInteger(metrics.chart_height) && metrics.chart_height >= 120 && metrics.chart_height <= 800)) throw new Error('chart_height must be a whole number of pixels from 120 to 800 (default 270)');
         for (const key of ['fill', 'load_positive', 'soc'])
             if (metrics[key] !== undefined && typeof metrics[key] !== 'boolean') throw new Error(`${key} must be true or false`);
+        if (metrics.average !== undefined && !AVERAGES.includes(metrics.average)) throw new Error(`average must be one of ${AVERAGES.join(', ')} minutes (0 draws every reading; default 1)`);
         if (config.flow_line_scale !== undefined && !(typeof config.flow_line_scale === 'number' && config.flow_line_scale >= .25 && config.flow_line_scale <= 4)) throw new Error('flow_line_scale must be a number from 0.25 to 4');
         if (config.home_entities !== undefined && config.home_entities !== false && config.home_entities !== null && !Array.isArray(config.home_entities)) throw new Error('home_entities must be a list of entities or false');
         this.config = {
@@ -1742,7 +1745,7 @@ class SigenergyFlowCard extends HTMLElement {
     }
     // The inverter's flows, AC power, battery and DC charger by [size] from [start] to [end], from recorded states each
     // held until the next.
-    _inverterBuckets(data, ids, start, end, size = 300e3) {
+    _inverterBuckets(data, ids, start, end, size) {
         const points = new Map(this._series(data, ids).map((p, i) => [ids[i], p])), at = new Map(ids.map(id => [id, -1]));
         const read = id => { const i = at.get(id) ?? -1; return i < 0 ? null : points.get(id)[i].v * this._factor(id); };
         const times = [...new Set([...points.values()].flatMap(p => p.map(q => q.t)))].filter(t => t < end).sort((a, b) => a - b);
@@ -2557,11 +2560,13 @@ class SigenergyFlowCard extends HTMLElement {
             return { points: points.map(p => ({ t: p.t, v: p.v * scale })), color: list[i].color, name: list[i].label, unit, digits: spec.digits };
         }), undefined, { hours: 24, fit: true });
     }
-    // The inverter's last 24 hours as 5-minute means: its intake, AC power, battery and DC charger (discharge positive, as in
-    // Power metrics), loss, and efficiency on a right-hand axis.
+    // The inverter's last 24 hours as means over the metrics' average, a minute at least (its loss needs the strings and
+    // AC power over the same time): its intake, AC power, battery and DC charger (discharge positive, as in Power
+    // metrics), loss, and efficiency on a right-hand axis.
     async _loadInverterHistory() {
         if (!this._hass) return;
-        const svg = this._id('invChart'), request = svg._request = (svg._request ?? 0) + 1, size = 300e3;
+        const minutes = Math.max(1, this.config.metrics.average), size = minutes * 60e3;
+        const svg = this._id('invChart'), request = svg._request = (svg._request ?? 0) + 1;
         const batId = this.config.battery_present && this._has(this._ent('battery_power')) ? this._ent('battery_power') : null;
         const keys = ['battery_power', 'dc_charger_power', 'inverter_active_power', 'inverter_loss_power', 'third_party_pv_power', 'grid_import_power', 'grid_export_power'];
         const ids = [...new Set([...this._pv.map(pv => pv.power), ...keys.map(key => this._ent(key))].filter(id => this._has(id)))];
@@ -2598,7 +2603,7 @@ class SigenergyFlowCard extends HTMLElement {
                 { ...line('eff', 100), color: 'var(--c-eff)', name: 'Efficiency', unit: '%', digits: 1, axis: 'right' },
             ];
             const hasData = this._showChart(svg, series, start, true, undefined, { end, period: size });
-            this._text('invChartStatus', !hasData ? 'No recorded inverter history' : series[series.length - 1].points.length ? 'Last 24 hours · 5-minute means' : 'Last 24 hours · no loss: the inverter AC power or PV strings are missing');
+            this._text('invChartStatus', !hasData ? 'No recorded inverter history' : series[series.length - 1].points.length ? `Last 24 hours · ${minutes}-minute means` : 'Last 24 hours · no loss: the inverter AC power or PV strings are missing');
         } catch (e) {
             if (request !== svg._request) return;
             this._text('invChartStatus', 'History unavailable');
@@ -3671,7 +3676,7 @@ class SigenergyFlowCard extends HTMLElement {
             }
             const forecast = hourId ? this._recordedForecast(hourId, await recorded, from) : null;
             if (request !== this._historyRequest) return;
-            this._renderChart(data, specs, start, past ? { hourly, forecast } : null, soc);
+            this._renderChart(data, specs, start, past ? { hourly, forecast, end: to.getTime() } : null, soc);
         } catch (e) {
             if (request !== this._historyRequest) return;
             console.error('sigenergy-flow-card: Power metrics failed:', e);
@@ -3814,7 +3819,11 @@ class SigenergyFlowCard extends HTMLElement {
             if (FLIPPED.has(s.key)) s.sign = flip ? -1 : 1;
             s.fill = fill && !s.axis && s.key !== 'total_load';
         }
-        this._showChart(this._id('chart'), series, live.start, true);
+        // The recorded series as [average]-minute means, worked out again at each redraw so today's last one follows now.
+        const svg = this._id('chart'), size = live.past?.hourly ? 0 : this.config.metrics.average * 60e3;
+        const shown = () => size ? series.map(s => s.forecast ? s : this._averaged(s, live.start, live.past?.end ?? Date.now(), size)) : series;
+        svg._redraw = () => this._plot(svg, shown(), live.start, true, undefined, size ? { period: size } : undefined);
+        svg._redraw();
         this._id('legendForecast').hidden = !forecast;
         this._id('legendTotal').hidden = !live.total;
         this._id('legendSoc').hidden = !live.soc;
@@ -3945,6 +3954,36 @@ class SigenergyFlowCard extends HTMLElement {
         if (this._showPowerChart()) this._chartStatus();
         const view = this._view();
         if (view.range !== 'Day' && view.current && this._shown.has('metrics')) this._loadBars();
+    }
+    // [s]' points as means over periods of [size] from [start] to [end], each state held until the next and the time in
+    // its breaks left out. Each mean keeps its period's [peak]: the reading farthest from 0 on the mean's side. Today's
+    // last period, still running, sits in the middle of the time it has.
+    _averaged(s, start, end, size) {
+        const { points, breaks = [] } = s, sums = new Map();
+        const open = (a, b) => breaks.reduce((parts, g) => parts.flatMap(([x, y]) => g.end <= x || g.start >= y ? [[x, y]]
+            : [[x, Math.min(y, g.start)], [Math.max(x, g.end), y]].filter(([p, q]) => q > p)), [[a, b]]);
+        points.forEach((p, i) => {
+            for (let [a, z] of open(Math.max(p.t, start), Math.min(points[i + 1]?.t ?? end, end))) while (a < z) {
+                const n = Math.floor(a / size), edge = Math.min(z, (n + 1) * size);
+                const sum = sums.get(n) ?? { v: 0, time: 0, hi: -Infinity, lo: Infinity };
+                sum.v += p.v * (edge - a);
+                sum.time += edge - a;
+                sum.hi = Math.max(sum.hi, p.v);
+                sum.lo = Math.min(sum.lo, p.v);
+                sums.set(n, sum);
+                a = edge;
+            }
+        });
+        const out = [], gaps = [];
+        let last = null;
+        for (const n of [...sums.keys()].sort((a, b) => a - b)) {
+            const sum = sums.get(n), v = sum.v / sum.time, t = Math.min((n + .5) * size, (n * size + end) / 2);
+            if (last !== null && n > last + 1) gaps.push({ start: out[out.length - 1].t, end: t });
+            out.push({ t, v, peak: v >= 0 ? sum.hi : sum.lo });
+            last = n;
+        }
+        if (breaks.some(b => b.end === Infinity) && out.length) gaps.push({ start: out[out.length - 1].t, end: Infinity });
+        return { ...s, points: out, breaks: gaps };
     }
     // Total load at [t], in Sigenergy's sign (negative), from [loads]: EVDC counts only while charging.
     _loadTotal(loads, t) {
@@ -4099,7 +4138,7 @@ class SigenergyFlowCard extends HTMLElement {
         }
         const time = h => add('text', { x: x(hour(h)), y: height - 8, fill: 'var(--axis)', 'font-size': 10, 'text-anchor': 'middle' }, `${String(zoneParts(hour(h), this._zone).h).padStart(2, '0')}:00`);
         // A window is labelled at every fourth hour of the clock within it.
-        if (window) for (let h = 0; h < 72 && hour(h) <= end; h++) { if (hour(h) >= start && zoneParts(hour(h), this._zone).h % 4 === 0) time(h); }
+        if (window?.end) for (let h = 0; h < 72 && hour(h) <= end; h++) { if (hour(h) >= start && zoneParts(hour(h), this._zone).h % 4 === 0) time(h); }
         else for (let h = 0; h < 24; h += 4) time(h);
         // The power metrics' gaps in the recording: a shaded band with a mark, the lines broken across it.
         const gaps = svg === this._id('chart') && this._chartLive ? this._gapsIn(start, end) : [];
@@ -4143,6 +4182,16 @@ class SigenergyFlowCard extends HTMLElement {
         cursor.append(...dots.filter((dot, i) => series[i].under), ...dots.filter((dot, i) => !series[i].under));
         svg._chart = { series, start, end, now, width, left, right, x, y, yRight, top: upper, bottom: lower, cursor, line, dots, gaps, period: window?.period };
         if (svg._lastHover !== undefined) this._hoverAt(svg, svg._tip, svg._lastHover);
+    }
+    // The point at exactly [t], if any.
+    _pointAt(points, t) {
+        let lo = 0, hi = points.length - 1;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (points[mid].t === t) return points[mid];
+            if (points[mid].t < t) lo = mid + 1; else hi = mid - 1;
+        }
+        return null;
     }
     // Linear interpolation between recorded states, matching the drawn line.
     _valueAt(points, t) {
@@ -4194,11 +4243,14 @@ class SigenergyFlowCard extends HTMLElement {
             const early = s.whole && !ahead, name = early ? `${s.name} forecast` : s.name;
             const row = rows.get(name) ?? { ...s, name, v: 0, ...(early ? { after: s.name } : {}) };
             row.v += v;
+            row.peak = chart.period && !s.unit ? this._pointAt(s.points, t)?.peak : undefined;
             rows.set(name, row);
         });
         chart.cursor.setAttribute('display', 'inline');
         const clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: this._zone });
-        const time = chart.period ? `${clock(t - chart.period / 2)}–${clock(t + chart.period / 2)}` : clock(t);
+        // A period's range shows when it is wider than a pixel: narrower, the pointer can't pick one out.
+        const perPixel = (chart.end - chart.start) / Math.max(1, chart.right - chart.left);
+        const time = chart.period > perPixel ? `${clock(t - chart.period / 2)}–${clock(t + chart.period / 2)}` : clock(t);
         // Series names can be PV string names from the card config, so the rows are built as text, not HTML.
         // A forecast row follows its series' row.
         const ordered = [...rows.values()].filter(r => !r.after);
@@ -4211,7 +4263,11 @@ class SigenergyFlowCard extends HTMLElement {
             line.append(dot, String(r.name));
             if (note) line.append(' ', Object.assign(document.createElement('em'), { textContent: note }));
             const value = r.digits !== undefined ? `${r.v.toFixed(r.digits)}${r.unit ? `${r.unit === '%' ? '' : ' '}${r.unit}` : ''}` : r.unit ? `${Math.abs(r.v).toFixed(2)} ${r.unit}` : formatPower(r.v);
-            line.append(Object.assign(document.createElement('span'), { textContent: value }));
+            const shown = Object.assign(document.createElement('span'), { textContent: value });
+            // A period's peak, when it stands out from the mean.
+            if (r.peak !== undefined && Math.abs(r.peak - r.v) >= Math.max(.05, Math.abs(r.v) * .1))
+                shown.append(' ', Object.assign(document.createElement('em'), { textContent: `peak ${formatPower(r.peak)}` }));
+            line.append(shown);
             return line;
         });
         // In a gap in the recording there are no readings to show.

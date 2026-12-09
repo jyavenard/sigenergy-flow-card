@@ -186,11 +186,12 @@ Under SigenStor, the card shows how long the battery lasts at the current power,
 - **Power metrics**, for a day. The time axis runs from midnight to midnight, as in Sigenergy's app, and the lines run up to now. Sunrise and sunset times show below, for your Home Assistant location.
   - Power supplied (solar, battery discharging, grid import) is above zero. Power consumed (home, battery charging, grid export, EV charging) is below. This follows Sigenergy's app.
   - `load_positive: true` puts the loads above zero instead (see [Metrics options](#metrics-options)).
+  - Each line is drawn from 1-minute averages of the readings. `metrics: { average: 0 }` draws every reading instead.
   - Each line is shaded down to zero.
   - The scale fits each side of zero separately. A day that stays mostly above zero uses most of the height.
   - EVDC shows only while a vehicle is connected. The card reads that from the DC charger's state, its power (above 25 W) or the vehicle's SOC.
   - A line shows the battery's state of charge, on a right-hand axis.
-  - Hover or tap the chart to see every value at that time.
+  - Hover or tap the chart to see every value at that time. With averages, the tooltip shows the period's average, and its peak when that stands out. It shows the period's start and end when the period is wider than a pixel.
   - The rest of today shows a dashed solar and home forecast (see [Solar production forecast](#solar-production-forecast)).
   - With Home Assistant's solar forecast, the dashed solar line covers the whole day.
   - A previous day shows its recorded history, midnight to midnight. Its solar forecast shows too, when Home Assistant recorded it (see [Solar production forecast](#solar-production-forecast)). Beyond the recorder's history (10 days by default), it shows the hourly averages from the long-term statistics, marked **Hourly averages**.
@@ -362,6 +363,7 @@ The Power metrics chart's options go under `metrics:`.
 | `fill` | `true` | Shade each Power metrics line down to zero. `false` draws lines only. |
 | `load_positive` | `false` | Draw the loads above zero. See below. |
 | `soc` | `true` | Draw the battery's state of charge. `false` hides it. |
+| `average` | `1` | Minutes averaged into each Power metrics point: 1, 2, 5, 10, 15, 30 or 60. `0` draws every reading. |
 
 With `load_positive: true`:
 
@@ -870,7 +872,7 @@ Tap **SigenStor** for the battery and the inverter. The dialog shows:
 - the whole-system efficiency;
 - the battery's round trip, AC and DC.
 
-These figures are the current readings. The chart below them covers the last 24 hours, as 5-minute means. It draws the intake, the AC power, the battery, the DC charger (when it ran) and the loss, in kW. The efficiency is in % on the right axis. At any time, the intake equals the AC output, plus what charges the battery and the car, plus the loss.
+These figures are the current readings. The chart below them covers the last 24 hours, as means over the `average` set for Power metrics (1 minute by default, and at least 1 minute). It draws the intake, the AC power, the battery, the DC charger (when it ran) and the loss, in kW. The efficiency is in % on the right axis. At any time, the intake equals the AC output, plus what charges the battery and the car, plus the loss.
 
 **The loss** is what the inverter takes in, less what it delivers:
 
@@ -882,7 +884,7 @@ The card reads the solar from the strings (voltage × current, the `pv_strings` 
 
 The inverter uses some power itself, for its fans, electronics and lights. That part is about constant, so the efficiency drops at low power: 200 W is a third of a 600 W discharge.
 
-The inverter doesn't read the strings and its AC power at the same moment. While the sun moves, the live figures can disagree for a moment. The chart's 5-minute means smooth that out.
+The inverter doesn't read the strings and its AC power at the same moment. While the sun moves, the live figures can disagree for a moment. The chart's means smooth that out. A longer `average` smooths it more.
 
 **Whole-system efficiency** compares the loss with everything the system takes in: the strings, any third-party inverter, grid import, and battery and car discharge.
 
