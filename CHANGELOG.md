@@ -2,9 +2,22 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
-## v86-pre1
+## v86-pre2
 
-Pre-release, for testing.
+- Power metrics draw 1-minute averages instead of every reading, so the lines are much less jagged.
+  - `metrics: { average: 5 }` sets the minutes: 1, 2, 5, 10, 15, 30 or 60.
+  - `0` draws every reading, as before.
+  - Each reading counts for the time until the next one.
+  - The forecasts and the hourly averages of older days are unchanged.
+- The tooltip shows each period's average, and its peak (▲) when the peak stands out.
+  - The peak keeps a short spike visible.
+  - The time shows as a range, e.g. "11:00–11:05", only when a period is wider than a pixel.
+- The SigenStor dialog's inverter chart uses the same `average`, at least 1 minute.
+- The chart tooltips are more compact.
+  - Peaks and values line up in columns.
+  - The line spacing is tighter.
+
+## v86-pre1
 
 - The Power and Energy metrics chart takes a height ([#37](https://github.com/jyavenard/sigenergy-flow-card/issues/37)).
   - `metrics: { chart_height: 300 }` sets it in pixels, from 120 to 800.
