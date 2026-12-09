@@ -3659,6 +3659,8 @@ class SigenergyFlowCard extends HTMLElement {
         this._text('chartTitle', past ? 'Power metrics' : 'Power metrics · Today');
         try {
             const [from, to] = past ? [past.start, past.end] : [];
+            const hourId = past && this.config.show_forecast ? this._forecastEntity('energy_current_hour', 'forecast_this_hour') : null;
+            const recorded = hourId ? this._history([hourId], from, to).catch(() => null) : null;
             let { start, data } = await this._history(ids, from, to);
             let hourly = false;
             if (past && !this._series(data, ids).some(points => points.length > 1)) {
@@ -3667,8 +3669,9 @@ class SigenergyFlowCard extends HTMLElement {
                     last_changed: new Date((typeof row.start === 'number' ? row.start : Date.parse(row.start)) + 1800e3).toISOString() })));
                 hourly = true;
             }
+            const forecast = hourId ? this._recordedForecast(hourId, await recorded, from) : null;
             if (request !== this._historyRequest) return;
-            this._renderChart(data, specs, start, past ? { hourly } : null, soc);
+            this._renderChart(data, specs, start, past ? { hourly, forecast } : null, soc);
         } catch (e) {
             if (request !== this._historyRequest) return;
             console.error('sigenergy-flow-card: Power metrics failed:', e);
@@ -3755,7 +3758,7 @@ class SigenergyFlowCard extends HTMLElement {
     _showPowerChart() {
         const live = this._chartLive;
         if (!live) return false;
-        const forecast = live.past ? null : this._chartForecast, { fill, load_positive: flip } = this.config.metrics;
+        const forecast = live.past ? live.past.forecast : this._chartForecast, { fill, load_positive: flip } = this.config.metrics;
         const rank = s => CHART_ORDER.indexOf(s.key);
         const series = [...[...live.series].sort((a, b) => rank(a) - rank(b)), ...(forecast?.series ?? []), ...(live.soc ? [live.soc] : [])];
         for (const s of series) {
@@ -3770,7 +3773,7 @@ class SigenergyFlowCard extends HTMLElement {
     }
     _chartStatus() {
         const past = this._chartLive?.past;
-        if (past) return this._text('chartStatus', past.hourly ? 'Hourly averages' : 'Midnight → midnight');
+        if (past) return this._text('chartStatus', `${past.hourly ? 'Hourly averages' : 'Midnight → midnight'}${past.forecast ? ' · recorded solar forecast' : ''}`);
         const source = this._chartForecast?.source;
         this._text('chartStatus', `Midnight → now${source ? ` · forecast from ${source}` : ''}`);
     }
@@ -3806,7 +3809,7 @@ class SigenergyFlowCard extends HTMLElement {
         }
         // Today's history of the forecast for the current hour, for the Solar forecast tile's forecast up to now.
         let recorded = null;
-        const hourId = this._forecastEntity('energy_current_hour');
+        const hourId = this._forecastEntity('energy_current_hour', 'forecast_this_hour');
         if (hourId && typeof this._hass.callApi === 'function') {
             try {
                 const [points] = this._series((await this._history([hourId], today)).data, [hourId]);
@@ -3836,22 +3839,8 @@ class SigenergyFlowCard extends HTMLElement {
             const at = this._valueAt(points, now), rest = points.filter(p => p.t > now && p.t <= end);
             return at === null ? rest : [{ t: now, v: at }, ...rest];
         };
-        // Each hour's energy (Wh) is its average power, placed at the middle of the hour. Before the forecast's first
-        // hour and after its last it is night: nothing. An hour missing between them is missing from the forecast: the
-        // line breaks across it.
-        let solar = null;
-        const breaks = [];
-        if (hours.size) {
-            solar = [];
-            const known = [...hours.keys()].filter(t => t >= today.getTime() && t < end), first = Math.min(...known), last = Math.max(...known);
-            let missing = false;
-            for (let h = 0, t = today.getTime(); t < end; t = zoneDate(zone, day.y, day.m, day.d, ++h).getTime()) {
-                if (!hours.has(t) && t > first && t < last) { missing = true; continue; }
-                if (missing) breaks.push({ start: solar[solar.length - 1].t, end: t + 1800e3 });
-                missing = false;
-                solar.push({ t: t + 1800e3, v: hours.get(t) ?? 0 });
-            }
-        }
+        const line = hours.size ? this._hourlyLine(hours, today.getTime(), true) : null;
+        const solar = line?.points ?? null, breaks = line?.breaks ?? [];
         let history = {}, slot = 300e3;
         const ids = [...new Set([...specs.map(spec => spec.id).filter((id, i) => !(solar && specs[i].key === 'pv_power')), ...parts.map(spec => spec.id), ...chargers.map(spec => spec.id)])];
         if (ids.length) {
@@ -3883,10 +3872,11 @@ class SigenergyFlowCard extends HTMLElement {
             for (const charger of chargers) for (const p of profile(charger)) ev.set(p.t, (ev.get(p.t) ?? 0) + p.v);
             homeDay = homeDay.map(p => ({ t: p.t, v: Math.min(0, p.v - Math.min(0, ev.get(p.t) ?? 0)) }));
         }
+        // The solar forecast covers the whole day, drawn behind the recorded solar; the 7-day averages start at now.
         let series = specs.map(spec => {
             const forecast = spec.key === 'pv_power' && solar;
-            const points = ahead(forecast ? solar.map(p => ({ t: p.t, v: p.v * (spec.negate ? -1 : 1) })) : spec.key === 'home_power' ? homeDay : profile(spec));
-            return { points, key: spec.key, color: spec.color, name: spec.name, forecast: true, ...(forecast && breaks.length ? { breaks } : {}) };
+            const points = forecast ? solar.map(p => ({ t: p.t, v: p.v * (spec.negate ? -1 : 1) })) : ahead(spec.key === 'home_power' ? homeDay : profile(spec));
+            return { points, key: spec.key, color: spec.color, name: spec.name, forecast: true, ...(forecast ? { whole: true } : {}), ...(forecast && breaks.length ? { breaks } : {}) };
         });
         if (parts.length) {
             const slots = new Map();
@@ -3901,7 +3891,7 @@ class SigenergyFlowCard extends HTMLElement {
         // the solar forecast's later days, each with the home's average day.
         const energy = ({ points, breaks }) => points.reduce((sum, p, i) => !i || breaks?.some(b => points[i - 1].t < b.end && p.t > b.start) ? sum
             : sum + Math.abs(p.v + points[i - 1].v) / 2 * (p.t - points[i - 1].t) / 3600e3, 0);
-        const rest = name => { const found = series.find(s => s.name === name); return found ? energy(found) : null; };
+        const rest = name => { const found = series.find(s => s.name === name); return found ? energy(found.whole ? { ...found, points: ahead(found.points) } : found) : null; };
         this._energyForecast = { today: [rest('Solar'), rest('Home')], days, load: homeDay.length ? homeDay.reduce((sum, p) => sum + Math.abs(p.v), 0) * slot / 3600e3 : null };
         if (this._showPowerChart()) this._chartStatus();
         const view = this._view();
@@ -3910,6 +3900,47 @@ class SigenergyFlowCard extends HTMLElement {
     // Total load at [t], in Sigenergy's sign (negative), from [loads]: EVDC counts only while charging.
     _loadTotal(loads, t) {
         return loads.reduce((sum, s) => sum + Math.min(0, this._valueAt(s.points, t) ?? 0), 0);
+    }
+    // Each hour's energy (kWh) is its average power, placed at the middle of the hour. A missing hour between the first
+    // and the last breaks the line. With [night], the hours before the first and after the last are night: nothing.
+    // Without it, the line spans the known hours only.
+    _hourlyLine(hours, dayStart, night) {
+        const zone = this._zone, day = zoneParts(dayStart, zone), end = zoneDate(zone, day.y, day.m, day.d + 1).getTime();
+        const known = [...hours.keys()].filter(t => t >= dayStart && t < end);
+        if (!known.length) return null;
+        const first = Math.min(...known), last = Math.max(...known), points = [], breaks = [];
+        let missing = false;
+        for (let h = 0, t = dayStart; t < end; t = zoneDate(zone, day.y, day.m, day.d, ++h).getTime()) {
+            const inside = t >= first && t <= last;
+            if (!inside && !night) continue;
+            if (inside && !hours.has(t)) { missing = true; continue; }
+            if (missing) breaks.push({ start: points[points.length - 1].t, end: t + 1800e3 });
+            missing = false;
+            points.push({ t: t + 1800e3, v: hours.get(t) ?? 0 });
+        }
+        return { points, breaks };
+    }
+    // A past day's solar forecast, from the recorded history of the forecast's current hour. The integration sets each
+    // hour's forecast during that hour, and the recorder keeps only changes. An hour takes the last value set during it,
+    // else, with no change, the value in force. An hour that only went unavailable is left out.
+    _recordedForecast(id, result, start) {
+        const rows = (result?.data ?? []).find(a => a?.[0]?.entity_id === id) ?? [];
+        const states = rows.map(r => ({ t: Date.parse(r.last_changed || r.last_updated), v: Number(r.state) })).filter(r => Number.isFinite(r.t));
+        if (!states.length) return null;
+        const zone = this._zone, day = zoneParts(start, zone), k = this._factor(id), hours = new Map(), end = zoneDate(zone, day.y, day.m, day.d + 1).getTime();
+        let i = 0, state = null;
+        for (let h = 0, t = start.getTime(); t < end; t = zoneDate(zone, day.y, day.m, day.d, ++h).getTime()) {
+            const next = zoneDate(zone, day.y, day.m, day.d, h + 1).getTime();
+            while (i < states.length && states[i].t <= t) state = states[i++];
+            const set = [];
+            while (i < states.length && states[i].t < next) set.push(state = states[i++]);
+            const value = set.length ? set.filter(s => Number.isFinite(s.v)).pop() : state;
+            if (value && Number.isFinite(value.v)) hours.set(t, value.v * k);
+        }
+        const line = this._hourlyLine(hours, start.getTime(), false);
+        if (!line || line.points.length < 2) return null;
+        const spec = CHART_SERIES.find(s => s.key === 'pv_power');
+        return { series: [{ points: line.points, key: spec.key, color: spec.color, name: spec.name, forecast: true, whole: true, ...(line.breaks.length ? { breaks: line.breaks } : {}) }] };
     }
     _chartFactor(spec) {
         return this._factor(spec.id) * (spec.negate ? -1 : 1) * (spec.key === 'battery_power' ? this._batterySign() : 1);
@@ -4084,20 +4115,25 @@ class SigenergyFlowCard extends HTMLElement {
         // Up to now the recorded series are read, after it the forecast ones.
         const rows = new Map(), ahead = t > chart.now;
         chart.series.forEach((s, i) => {
-            const v = !!s.forecast === ahead && !s.breaks?.some(b => b.start < t && t < b.end) ? this._valueAt(s.points, t) : null;
+            // A forecast for the whole day is also read before now, as the forecast.
+            const v = (s.whole || !!s.forecast === ahead) && !s.breaks?.some(b => b.start < t && t < b.end) ? this._valueAt(s.points, t) : null;
             chart.dots[i].setAttribute('display', v === null || s.tipOnly ? 'none' : 'inline');
             if (v === null) return;
             chart.dots[i].setAttribute('cx', px);
             chart.dots[i].setAttribute('cy', (s.axis === 'right' ? chart.yRight : chart.y)(v * (s.sign ?? 1)));
-            const row = rows.get(s.name) ?? { ...s, v: 0 };
+            const early = s.whole && !ahead, name = early ? `${s.name} forecast` : s.name;
+            const row = rows.get(name) ?? { ...s, name, v: 0, ...(early ? { after: s.name } : {}) };
             row.v += v;
-            rows.set(s.name, row);
+            rows.set(name, row);
         });
         chart.cursor.setAttribute('display', 'inline');
         const clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: this._zone });
         const time = chart.period ? `${clock(t - chart.period / 2)}–${clock(t + chart.period / 2)}` : clock(t);
         // Series names can be PV string names from the card config, so the rows are built as text, not HTML.
-        const lines = [...rows.values()].map(r => {
+        // A forecast row follows its series' row.
+        const ordered = [...rows.values()].filter(r => !r.after);
+        for (const r of rows.values()) if (r.after) ordered.splice(ordered.findIndex(o => o.name === r.after) + 1 || ordered.length, 0, r);
+        const lines = ordered.map(r => {
             const note = r.note?.(r.v);
             const line = document.createElement('div');
             const dot = Object.assign(document.createElement('i'), { className: 'dot' });

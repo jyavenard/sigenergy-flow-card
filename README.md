@@ -190,7 +190,8 @@ Under SigenStor, the card shows how long the battery lasts at the current power,
   - A line shows the battery's state of charge, on a right-hand axis.
   - Hover or tap the chart to see every value at that time.
   - The rest of today shows a dashed solar and home forecast (see [Solar production forecast](#solar-production-forecast)).
-  - A previous day shows its recorded history, midnight to midnight, without a forecast. Beyond the recorder's history (10 days by default), it shows the hourly averages from the long-term statistics, marked **Hourly averages**.
+  - With Home Assistant's solar forecast, the dashed solar line covers the whole day.
+  - A previous day shows its recorded history, midnight to midnight. Its solar forecast shows too, when Home Assistant recorded it (see [Solar production forecast](#solar-production-forecast)). Beyond the recorder's history (10 days by default), it shows the hourly averages from the long-term statistics, marked **Hourly averages**.
 - **Energy metrics**, for a week, month, year or the lifetime. It draws a bar per day, month or year, from the same lifetime counters as the Energy statistics diagram.
   - Energy supplied (solar, battery discharged, EVDC discharged, imported) is stacked above zero. Energy consumed (battery charged, EVDC charged, exported, load, EVAC charged) is below.
   - Hover or tap a bar for its figures.
@@ -800,6 +801,16 @@ actions:
 ## Solar production forecast
 
 Today's Power metrics chart shows the rest of the day dashed: the solar production and home consumption expected. Hover over them to read the forecast.
+
+With Home Assistant's solar forecast, the dashed solar line covers the whole day. It runs behind the solar produced, so you can compare them. Before now, the tooltip lists it as **Solar forecast**, under **Solar**.
+
+A previous day shows the solar forecast too:
+
+- It comes from the history of the forecast's sensor for the current hour.
+- That's **Estimated energy production - this hour** for Forecast.Solar, and **Forecast This Hour** for Solcast.
+- Each hour shows the forecast last set during that hour.
+- An hour when the sensor was unavailable breaks the line.
+- It needs the recorder's history, kept 10 days by default.
 
 - **Solar:** Home Assistant's own solar forecast. It comes from an integration such as [Forecast.Solar](https://www.home-assistant.io/integrations/forecast_solar/), Open-Meteo Solar Forecast or Solcast, added to the solar production in the **Energy** dashboard. Without one, the card uses the average production at each time of day over the last 7 days. That average doesn't know tomorrow's weather.
 - **Home:** the average consumption at each time of day over the last 7 days.
