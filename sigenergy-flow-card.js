@@ -329,10 +329,14 @@ const CHART_SERIES = [
     { key: 'battery_power', color: 'var(--c-battery)', name: 'Battery', negate: true },
     { key: 'grid_import_power', color: 'var(--c-grid)', name: 'Grid' },
     { key: 'grid_export_power', color: 'var(--c-grid)', name: 'Grid', negate: true },
+    { key: 'home_power', color: 'var(--c-home)', name: 'Home', negate: true },
     { key: 'ac_charger_power', color: 'var(--c-ac)', name: 'EVAC', optional: true, negate: true },
     { key: 'dc_charger_power', color: 'var(--c-dc)', name: 'EVDC', optional: true, negate: true },
-    { key: 'home_power', color: 'var(--c-home)', name: 'Home', negate: true },
 ];
+// The power metrics' order: the legend's, then the computed Total load.
+const CHART_ORDER = [...CHART_SERIES.map(s => s.key), 'total_load'];
+// The loads load_positive draws above 0.
+const FLIPPED = new Set(['home_power', 'ac_charger_power', 'dc_charger_power']);
 const PV_COLORS = [0, 1, 2, 3, 4, 5].map(i => `var(--pv${i})`);
 // A gauge with its needle low: a power limit is in force or reached.
 const LIMIT_ICON = '<svg viewBox="2.6 7.6 18.8 12.6" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0M12 17L7.5 11.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17" r="2" fill="currentColor"/></svg>';
@@ -366,7 +370,7 @@ const STYLES = {
         'grid': '#43505a', 'axis': '#a5b3bf', 'cursor': '#9fb0bb', 'dot-edge': '#11191d', 'scene': '#11191d', 'fade': '#11191d', 'fade-opacity': 1, 'fade-left': .7,
         'node-fg': '#edf3f6', 'node-sub': '#d0dade', 'node-em': '#a5ecd9', 'node-shadow': '0 1px 2px #000,0 2px 10px #000c', 'leader': 'rgba(225,234,236,.55)',
         'wire-on': 'rgba(99,214,193,.85)', 'comet': '#8ff5e1',
-        'c-solar': '#ead66c', 'c-battery': '#69d4d1', 'c-grid': '#8d8bff', 'c-ac': '#efa66a', 'c-dc': '#c28aff', 'c-home': '#c7d8df',
+        'c-solar': '#ead66c', 'c-battery': '#69d4d1', 'c-grid': '#8d8bff', 'c-ac': '#efa66a', 'c-dc': '#c28aff', 'c-home': '#c7d8df', 'c-soc': '#b5e061', 'c-total': '#ff7aa8',
         'sk-evdc': '#f0b44c', 'sk-evac': '#d9726a', 'sk-load': '#9a6cf0', 'sk-idle': '#2f3843', 'c-loss': '#f07a7a', 'c-eff': '#e58bd0',
         'pv0': '#6bd36b', 'pv1': '#5fd4dc', 'pv2': '#6a78f0', 'pv3': '#a868f0', 'pv4': '#efa66a', 'pv5': '#ead66c', 'pv-third': '#c9ced6',
     },
@@ -378,7 +382,7 @@ const STYLES = {
         'grid': '#d0dce5', 'axis': '#7a8794', 'cursor': '#7a8794', 'dot-edge': '#fff', 'scene': '#e4f2f7', 'fade': '#0e1b26', 'fade-opacity': .7, 'fade-left': .6,
         'node-fg': '#fff', 'node-sub': '#f2f6f8', 'node-em': '#c4f6ea', 'node-shadow': '0 0 2px #000c,0 1px 3px #000,0 2px 10px #000d', 'leader': 'rgba(255,255,255,.7)',
         'wire-on': 'rgba(18,184,166,.9)', 'comet': '#5eead4',
-        'c-solar': '#e2a900', 'c-battery': '#14b3ac', 'c-grid': '#6f6df2', 'c-ac': '#ea8a3c', 'c-dc': '#a35ff0', 'c-home': '#6b7f8c',
+        'c-solar': '#e2a900', 'c-battery': '#14b3ac', 'c-grid': '#6f6df2', 'c-ac': '#ea8a3c', 'c-dc': '#a35ff0', 'c-home': '#6b7f8c', 'c-soc': '#78ad2c', 'c-total': '#e0457b',
         'sk-evdc': '#e39a1b', 'sk-evac': '#d4584f', 'sk-load': '#7f4ee0', 'sk-idle': '#edf2f7', 'c-loss': '#d9483f', 'c-eff': '#c2479f',
         'pv0': '#3fb83f', 'pv1': '#14b5c0', 'pv2': '#5465e8', 'pv3': '#9b52e8', 'pv4': '#ea8a3c', 'pv5': '#e2a900', 'pv-third': '#7d8796',
     },
@@ -417,7 +421,7 @@ const PERIODS = { day: 'Day', last_7_days: 'Last 7 days', week: 'Week', month: '
 const DAILY_BARS = new Set(['Week', 'Last 7 days', 'Month']);
 // The card's parts; the standalone cards each show one (SOLO_CARDS).
 const PARTS = ['scene', 'battery', 'tiles', 'metrics', 'sankey'];
-const METRICS_DEFAULTS = { chart_height: 270 };
+const METRICS_DEFAULTS = { chart_height: 270, fill: true, load_positive: false, soc: true };
 // Energy metrics bars, with the names in Sigenergy's app: [at] is the index in STAT_SOURCES (for [source]) or
 // STAT_SINKS, stacked in this order from 0 outwards. Charging and export are darker than discharging and import.
 const BAR_SERIES = [
@@ -639,11 +643,14 @@ class SigenergyFlowCard extends HTMLElement {
         // The metrics card takes the chart's options at the root; the full card, under metrics:.
         const metricsCard = this._solo && this.constructor.parts[0] === 'metrics', metrics = metricsCard ? config : config.metrics ?? {};
         if (metricsCard && config.metrics !== undefined) throw new Error('This card takes the metrics options at the root, e.g. chart_height: 300');
-        if (!metricsCard && config.chart_height !== undefined) throw new Error('chart_height goes under metrics:, e.g. metrics: { chart_height: 300 }');
+        const misplaced = metricsCard ? null : Object.keys(METRICS_DEFAULTS).find(key => config[key] !== undefined);
+        if (misplaced) throw new Error(`${misplaced} goes under metrics:, e.g. metrics: { ${misplaced}: ${JSON.stringify(config[misplaced])} }`);
         if (typeof metrics !== 'object' || metrics === null || Array.isArray(metrics)) throw new Error('metrics must be a mapping of option: value');
         if (!metricsCard) for (const key of Object.keys(metrics))
             if (!(key in METRICS_DEFAULTS)) throw new Error(`Unknown metrics option "${key}". Valid options: ${Object.keys(METRICS_DEFAULTS).join(', ')}`);
         if (metrics.chart_height !== undefined && !(Number.isInteger(metrics.chart_height) && metrics.chart_height >= 120 && metrics.chart_height <= 800)) throw new Error('chart_height must be a whole number of pixels from 120 to 800 (default 270)');
+        for (const key of ['fill', 'load_positive', 'soc'])
+            if (metrics[key] !== undefined && typeof metrics[key] !== 'boolean') throw new Error(`${key} must be true or false`);
         if (config.flow_line_scale !== undefined && !(typeof config.flow_line_scale === 'number' && config.flow_line_scale >= .25 && config.flow_line_scale <= 4)) throw new Error('flow_line_scale must be a number from 0.25 to 4');
         if (config.home_entities !== undefined && config.home_entities !== false && config.home_entities !== null && !Array.isArray(config.home_entities)) throw new Error('home_entities must be a list of entities or false');
         this.config = {
@@ -739,6 +746,8 @@ class SigenergyFlowCard extends HTMLElement {
         const battery = this.config.battery_present;
         const legend = [...new Map(CHART_SERIES.filter(s => battery || !BATTERY_KEYS.has(s.key)).map(s => [s.name, s])).values()]
             .map(s => `<span id="legend${s.name}"><i class="dot" style="background:${s.color}"></i>${s.name}</span>`).join('')
+            + '<span id="legendTotal" hidden><i class="dot" style="background:var(--c-total)"></i>Total load</span>'
+            + '<span id="legendSoc" hidden><i class="dot" style="background:var(--c-soc)"></i>Battery SoC</span>'
             + '<span id="legendForecast" hidden><i class="dash"></i>Forecast</span>';
         const head = (id, title) => `<div class="dlg-head"><h2 id="${id}Title">${title}</h2><button title="Close" aria-label="Close">✕</button></div>`;
         const comets = id => COMET_LAYERS.map(() => `<path class="comet" d="${FLOWS[id]}"/>`).join('');
@@ -953,7 +962,7 @@ class SigenergyFlowCard extends HTMLElement {
       .statpanel pre{user-select:text;-webkit-user-select:text;white-space:pre-wrap;font-family:inherit;font-size:12px;margin:10px 0 0}
       .statcards{display:flex;flex-wrap:wrap;gap:9px}.statcard{flex:1 1 140px;box-sizing:border-box;background:var(--tile);border-radius:10px;padding:10px 12px}.statcard b{font-size:18px;display:block}.statcard span{font-size:13px;color:var(--tile-sub);display:block}
       .chartpanel{margin-top:14px}.charthead{display:flex;justify-content:space-between;align-items:center}.legend{font-size:11px;color:var(--legend)}
-      .legend span{margin-right:12px}#invPanel .legend span{white-space:nowrap}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.dash{display:inline-block;width:14px;border-top:2px dashed var(--legend);vertical-align:middle;margin-right:4px}
+      .legend span{margin-right:12px;white-space:nowrap}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.dash{display:inline-block;width:14px;border-top:2px dashed var(--legend);vertical-align:middle;margin-right:4px}
       .sun-times{display:flex;justify-content:space-between;gap:12px;margin-top:10px;padding:10px 15px;border-radius:24px;background:var(--pill);color:var(--pill-fg);font-size:12px}
       #chart,#pvChart{width:100%;height:170px;display:block;touch-action:pan-y}#chart{height:${this.config.metrics.chart_height}px}.muted{color:var(--muted);font-size:12px}
       .chart-wrap{position:relative}.gap{all:unset;cursor:pointer;color:#e0a030;margin-left:4px}.gap[hidden]{display:none}.note{position:fixed;z-index:20;max-width:270px;background:var(--tip);color:inherit;border:1px solid var(--tip-line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 6px 18px var(--tip-shadow)}.note[hidden]{display:none}.tip .gaptip{color:#d08a16;white-space:normal;max-width:250px}.busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}.busy[hidden]{display:none}.busy::after{content:'';width:22px;height:22px;border:2.5px solid var(--grid);border-top-color:var(--axis);border-radius:50%;animation:busy .8s linear infinite}@keyframes busy{to{transform:rotate(360deg)}}.led{animation:led 1.8s ease-in-out infinite}@keyframes led{0%,100%{opacity:.35}50%{opacity:1}}@media (prefers-reduced-motion:reduce){.led{animation:none}}
@@ -2581,7 +2590,9 @@ class SigenergyFlowCard extends HTMLElement {
                 { ...line('pv', 1, .005), color: 'var(--c-solar)', name: 'Solar DC', tipOnly: true },
                 ...(batId ? [flowing ? { ...line('bat', -1), color: 'var(--c-battery)', name: 'Battery', note: charging }
                     : { points: this._series(data, [batId])[0].map(p => ({ t: p.t, v: p.v * k })), color: 'var(--c-battery)', name: 'Battery', note: charging }] : []),
-                ...(dcRan ? [{ ...line('dc', -1), color: 'var(--c-dc)', name: 'EVDC', note: v => v > .005 ? 'V2X' : v < -.005 ? 'charging' : '' }] : []),
+                // load_positive draws EVDC's charging above 0, as on Power metrics.
+                ...(dcRan ? [{ ...line('dc', -1), color: 'var(--c-dc)', name: 'EVDC', note: v => v > .005 ? 'V2X' : v < -.005 ? 'charging' : '',
+                    ...(this.config.metrics.load_positive ? { sign: -1 } : {}) }] : []),
                 { ...line('ac', 1), color: 'var(--c-home)', name: 'AC', note: v => v > .005 ? 'output' : v < -.005 ? 'drawn' : '' },
                 { ...line('loss', 1), color: 'var(--c-loss)', name: 'Loss', note: v => v < -.005 ? 'negative: readings out of step' : '' },
                 { ...line('eff', 100), color: 'var(--c-eff)', name: 'Efficiency', unit: '%', digits: 1, axis: 'right' },
@@ -3643,7 +3654,8 @@ class SigenergyFlowCard extends HTMLElement {
         this._id('legendBars').hidden = true;
         const balance = this._homeFromBalance();
         const specs = this._chartSpecs().filter(s => !(balance && s.key === 'home_power'));
-        const ids = [...specs.map(s => s.id), ...specs.map(s => s.also).filter(Boolean)];
+        const soc = this._chartSoc();
+        const ids = [...specs.map(s => s.id), ...specs.map(s => s.also).filter(Boolean), ...(soc ? [soc] : [])];
         this._text('chartTitle', past ? 'Power metrics' : 'Power metrics · Today');
         try {
             const [from, to] = past ? [past.start, past.end] : [];
@@ -3656,7 +3668,7 @@ class SigenergyFlowCard extends HTMLElement {
                 hourly = true;
             }
             if (request !== this._historyRequest) return;
-            this._renderChart(data, specs, start, past ? { hourly } : null);
+            this._renderChart(data, specs, start, past ? { hourly } : null, soc);
         } catch (e) {
             if (request !== this._historyRequest) return;
             console.error('sigenergy-flow-card: Power metrics failed:', e);
@@ -3666,6 +3678,10 @@ class SigenergyFlowCard extends HTMLElement {
         }
         this._id('chartBusy').hidden = true;
         this._updateSunTimes();
+    }
+    _chartSoc() {
+        const id = this.config.metrics.soc && this.config.battery_present ? this._ent('battery_soc') : null;
+        return id && this._has(id) ? id : null;
     }
     // The power metrics' series: EVAC sums the second AC charger's power, [also], into the first's.
     _chartSpecs() {
@@ -3680,7 +3696,7 @@ class SigenergyFlowCard extends HTMLElement {
             v: Number(s.state)
         })).filter(p => Number.isFinite(p.t) && Number.isFinite(p.v)));
     }
-    _renderChart(data, specs, start, past = null) {
+    _renderChart(data, specs, start, past = null, socId = null) {
         const notes = {
             Battery: v => v > .005 ? 'discharging' : v < -.005 ? 'charging' : '',
             Grid: v => v > .005 ? 'import' : v < -.005 ? 'export' : '',
@@ -3691,6 +3707,7 @@ class SigenergyFlowCard extends HTMLElement {
             const k = this._chartFactor(specs[i]);
             return {
             points: k === 1 ? points : points.map(p => ({ t: p.t, v: p.v * k })),
+            key: specs[i].key,
             color: specs[i].color,
             name: specs[i].name,
             note: notes[specs[i].name]
@@ -3717,10 +3734,20 @@ class SigenergyFlowCard extends HTMLElement {
         if (this._homeFromBalance()) {
             const times = [...new Set(series.flatMap(s => s.points.map(p => p.t)))].sort((a, b) => a - b);
             const spec = CHART_SERIES.find(s => s.key === 'home_power');
-            home = { points: times.map(t => ({ t, v: Math.min(0, -series.reduce((sum, s) => sum + (this._valueAt(s.points, t) ?? 0), 0)) })), color: spec.color, name: spec.name };
+            home = { points: times.map(t => ({ t, v: Math.min(0, -series.reduce((sum, s) => sum + (this._valueAt(s.points, t) ?? 0), 0)) })), key: spec.key, color: spec.color, name: spec.name };
             series.push(home);
         }
-        this._chartLive = { specs, series, start, home, past };
+        // With load_positive and a charger, Total load is Home, EVAC and EVDC's charging summed.
+        let total = null;
+        const loads = series.filter(s => FLIPPED.has(s.key));
+        if (this.config.metrics.load_positive && loads.some(s => s.key !== 'home_power')) {
+            const times = [...new Set(loads.flatMap(s => s.points.map(p => p.t)))].sort((a, b) => a - b);
+            total = { points: times.map(t => ({ t, v: this._loadTotal(loads, t) })), key: 'total_load', color: 'var(--c-total)', name: 'Total load', sign: -1, under: true, loads };
+            series.push(total);
+        }
+        const [socPoints] = socId ? this._series(data, [socId]) : [];
+        const soc = socPoints ? { points: socPoints, key: 'battery_soc', id: socId, axis: 'right', range: [0, 100], unit: '%', digits: 0, color: 'var(--c-soc)', name: 'Battery SoC' } : null;
+        this._chartLive = { specs, series, start, home, past, total, soc };
         if (this._showPowerChart()) this._chartStatus();
         else this._text('chartStatus', `No recorded power history ${past ? 'that day' : 'today'}`);
     }
@@ -3728,9 +3755,17 @@ class SigenergyFlowCard extends HTMLElement {
     _showPowerChart() {
         const live = this._chartLive;
         if (!live) return false;
-        const forecast = live.past ? null : this._chartForecast;
-        this._showChart(this._id('chart'), [...live.series, ...(forecast?.series ?? [])], live.start, true);
+        const forecast = live.past ? null : this._chartForecast, { fill, load_positive: flip } = this.config.metrics;
+        const rank = s => CHART_ORDER.indexOf(s.key);
+        const series = [...[...live.series].sort((a, b) => rank(a) - rank(b)), ...(forecast?.series ?? []), ...(live.soc ? [live.soc] : [])];
+        for (const s of series) {
+            if (FLIPPED.has(s.key)) s.sign = flip ? -1 : 1;
+            s.fill = fill && !s.axis && s.key !== 'total_load';
+        }
+        this._showChart(this._id('chart'), series, live.start, true);
         this._id('legendForecast').hidden = !forecast;
+        this._id('legendTotal').hidden = !live.total;
+        this._id('legendSoc').hidden = !live.soc;
         return live.series.some(s => s.points.length > 1);
     }
     _chartStatus() {
@@ -3851,14 +3886,14 @@ class SigenergyFlowCard extends HTMLElement {
         let series = specs.map(spec => {
             const forecast = spec.key === 'pv_power' && solar;
             const points = ahead(forecast ? solar.map(p => ({ t: p.t, v: p.v * (spec.negate ? -1 : 1) })) : spec.key === 'home_power' ? homeDay : profile(spec));
-            return { points, color: spec.color, name: spec.name, forecast: true, ...(forecast && breaks.length ? { breaks } : {}) };
+            return { points, key: spec.key, color: spec.color, name: spec.name, forecast: true, ...(forecast && breaks.length ? { breaks } : {}) };
         });
         if (parts.length) {
             const slots = new Map();
             for (const part of parts) for (const p of profile(part)) slots.set(p.t, (slots.get(p.t) ?? 0) + p.v);
             const home = CHART_SERIES.find(s => s.key === 'home_power');
             homeDay = [...slots].sort((a, b) => a[0] - b[0]).map(([t, v]) => ({ t, v: Math.min(0, -v) }));
-            series.push({ points: ahead(homeDay), color: home.color, name: home.name, forecast: true });
+            series.push({ points: ahead(homeDay), key: home.key, color: home.color, name: home.name, forecast: true });
         }
         series = series.filter(s => s.points.length > 1);
         this._chartForecast = series.length ? { series, source: solar ? 'the solar forecast and the last 7 days' : 'the last 7 days' } : null;
@@ -3871,6 +3906,10 @@ class SigenergyFlowCard extends HTMLElement {
         if (this._showPowerChart()) this._chartStatus();
         const view = this._view();
         if (view.range !== 'Day' && view.current && this._shown.has('metrics')) this._loadBars();
+    }
+    // Total load at [t], in Sigenergy's sign (negative), from [loads]: EVDC counts only while charging.
+    _loadTotal(loads, t) {
+        return loads.reduce((sum, s) => sum + Math.min(0, this._valueAt(s.points, t) ?? 0), 0);
     }
     _chartFactor(spec) {
         return this._factor(spec.id) * (spec.negate ? -1 : 1) * (spec.key === 'battery_power' ? this._batterySign() : 1);
@@ -3892,6 +3931,9 @@ class SigenergyFlowCard extends HTMLElement {
         });
         const home = live.home && this._homePower();
         if (home !== null && home !== undefined && live.home) live.home.points.push({ t, v: -home });
+        if (live.total) live.total.points.push({ t, v: this._loadTotal(live.total.loads, t) });
+        const soc = live.soc && this._num(live.soc.id);
+        if (soc !== null && soc !== undefined && live.soc) live.soc.points.push({ t, v: soc });
         this._id('chart')._redraw?.();
     }
     // Draws now and again whenever the chart is resized; returns whether any series has data.
@@ -3949,7 +3991,7 @@ class SigenergyFlowCard extends HTMLElement {
         if (righted.length) {
             // A percentage tops out at 100, its labels a tenth apart or more.
             const [least, most] = extent(righted.flatMap(s => s.points.map(p => p.v)));
-            const r = righted[0].unit === '%' ? { low: Math.min(80, Math.max(0, Math.floor(least / 10) * 10)), max: 100, places: 0 } : span(least, most);
+            const r = righted[0].range ? { low: righted[0].range[0], max: righted[0].range[1], places: 0 } : righted[0].unit === '%' ? { low: Math.min(80, Math.max(0, Math.floor(least / 10) * 10)), max: 100, places: 0 } : span(least, most);
             yRight = v => lower - (lower - upper) * (v - r.low) / (r.max - r.low);
             for (const v of [r.low, (r.low + r.max) / 2, r.max])
                 add('text', { x: width - 2, y: yRight(v) + 4, fill: 'var(--axis)', 'font-size': 10, 'text-anchor': 'end' }, `${v.toFixed(r.places)}${righted[0].unit ?? ''}`);
@@ -3965,12 +4007,23 @@ class SigenergyFlowCard extends HTMLElement {
             add('rect', { x: a, y: upper, width: Math.max(1, b - a), height: lower - upper, fill: 'var(--grid)', opacity: .35 });
             add('text', { x: (a + b) / 2, y: y(max) + 12, fill: '#e0a030', 'font-size': 11, 'text-anchor': 'middle' }, '⚠');
         }
-        // A series' own breaks (hours its data leaves out) break its line too.
-        for (const { points, color, forecast, tipOnly, axis, breaks = [] } of series) {
-            if (points.length < 2 || tipOnly)
-                continue;
-            const at = axis === 'right' ? yRight : y;
-            const d = points.map((p, j) => `${j && ![...gaps, ...breaks].some(g => points[j - 1].t < g.end && p.t > g.start) ? 'L' : 'M'}${x(p.t).toFixed(1)},${at(p.v).toFixed(1)}`).join(' ');
+        // A series' own breaks (hours its data leaves out) break its line too. [sign] -1 draws a series upside down.
+        const runs = series.filter(s => s.points.length > 1 && !s.tipOnly).map(s => {
+            const at = s.axis === 'right' ? yRight : y, k = s.sign ?? 1, segments = [];
+            s.points.forEach((p, j) => {
+                if (!j || [...gaps, ...(s.breaks ?? [])].some(g => s.points[j - 1].t < g.end && p.t > g.start)) segments.push([]);
+                segments[segments.length - 1].push(`${x(p.t).toFixed(1)},${at(p.v * k).toFixed(1)}`);
+            });
+            return { s, segments };
+        });
+        const zero = y(0).toFixed(1);
+        for (const { s, segments } of runs.filter(run => run.s.fill)) {
+            const d = segments.filter(xy => xy.length > 1).map(xy => `M${xy[0].split(',')[0]},${zero} L${xy.join(' L')} L${xy[xy.length - 1].split(',')[0]},${zero} Z`).join(' ');
+            if (d) add('path', { d, fill: s.color, 'fill-opacity': s.forecast ? .07 : .16, stroke: 'none' });
+        }
+        // A series [under] the others leaves them visible where they meet.
+        for (const { s: { color, forecast }, segments } of [...runs.filter(run => run.s.under), ...runs.filter(run => !run.s.under)]) {
+            const d = segments.map(xy => `M${xy.join(' L')}`).join(' ');
             add('path', { d, fill: 'none', stroke: color, 'stroke-width': forecast ? 1.4 : 1.7, 'stroke-linejoin': 'round', ...(forecast ? { 'stroke-dasharray': '5 4' } : {}) });
         }
         const cursor = add('g', { display: 'none' });
@@ -3984,9 +4037,9 @@ class SigenergyFlowCard extends HTMLElement {
             dot.setAttribute('fill', color);
             dot.setAttribute('stroke', 'var(--dot-edge)');
             dot.setAttribute('stroke-width', 1.5);
-            cursor.append(dot);
             return dot;
         });
+        cursor.append(...dots.filter((dot, i) => series[i].under), ...dots.filter((dot, i) => !series[i].under));
         svg._chart = { series, start, end, now, width, left, right, x, y, yRight, top: upper, bottom: lower, cursor, line, dots, gaps, period: window?.period };
         if (svg._lastHover !== undefined) this._hoverAt(svg, svg._tip, svg._lastHover);
     }
@@ -4035,7 +4088,7 @@ class SigenergyFlowCard extends HTMLElement {
             chart.dots[i].setAttribute('display', v === null || s.tipOnly ? 'none' : 'inline');
             if (v === null) return;
             chart.dots[i].setAttribute('cx', px);
-            chart.dots[i].setAttribute('cy', (s.axis === 'right' ? chart.yRight : chart.y)(v));
+            chart.dots[i].setAttribute('cy', (s.axis === 'right' ? chart.yRight : chart.y)(v * (s.sign ?? 1)));
             const row = rows.get(s.name) ?? { ...s, v: 0 };
             row.v += v;
             rows.set(s.name, row);

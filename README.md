@@ -185,6 +185,9 @@ Under SigenStor, the card shows how long the battery lasts at the current power,
 
 - **Power metrics**, for a day. The time axis runs from midnight to midnight, as in Sigenergy's app, and the lines run up to now. Sunrise and sunset times show below, for your Home Assistant location.
   - Power supplied (solar, battery discharging, grid import) is above zero. Power consumed (home, battery charging, grid export, EV charging) is below. This follows Sigenergy's app.
+  - `load_positive: true` puts the loads above zero instead (see [Metrics options](#metrics-options)).
+  - Each line is shaded down to zero.
+  - A line shows the battery's state of charge, on a right-hand axis.
   - Hover or tap the chart to see every value at that time.
   - The rest of today shows a dashed solar and home forecast (see [Solar production forecast](#solar-production-forecast)).
   - A previous day shows its recorded history, midnight to midnight, without a forecast. Beyond the recorder's history (10 days by default), it shows the hourly averages from the long-term statistics, marked **Hourly averages**.
@@ -353,11 +356,30 @@ The Power metrics chart's options go under `metrics:`.
 | Option | Default | Description |
 | --- | --- | --- |
 | `chart_height` | `270` | The chart's height, in pixels, from 120 to 800. It applies to Power metrics and Energy metrics. The curves and bars use the extra height; the labels keep their size. |
+| `fill` | `true` | Shade each Power metrics line down to zero. `false` draws lines only. |
+| `load_positive` | `false` | Draw the loads above zero. See below. |
+| `soc` | `true` | Draw the battery's state of charge. `false` hides it. |
+
+With `load_positive: true`:
+
+- Home, EVAC and EVDC are above zero.
+- Battery charging and grid export stay below.
+- A **Total load** line adds up Home, EVAC and EVDC.
+- EVDC counts only while it charges the car.
+- Total load shows only when there is a charger.
+
+The state of charge line:
+
+- It reads `battery_soc`.
+- Its axis is on the right, from 0 to 100 %.
+- 50 % is level with 0 kW.
+- 50 % is level with 0 kW.
 
 ```yaml
 type: custom:sigenergy-flow-card
 metrics:
   chart_height: 300
+  load_positive: true
 ```
 
 The `sigenergy-flow-metrics` card takes them at the root instead (see [Standalone cards](#standalone-cards)).
