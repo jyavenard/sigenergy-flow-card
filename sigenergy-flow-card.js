@@ -324,8 +324,8 @@ const CHART_SERIES = [
     { key: 'ac_charger_power', color: 'var(--c-ac)', name: 'EVAC', optional: true, negate: true },
     { key: 'dc_charger_power', color: 'var(--c-dc)', name: 'EVDC', optional: true, negate: true },
 ];
-// The power metrics' order: the legend's, then the computed Total load.
 const chartSpec = key => CHART_SERIES.find(s => s.key === key);
+// The power metrics' order: the legend's, then the computed Total load.
 const CHART_ORDER = [...CHART_SERIES.map(s => s.key), 'total_load'];
 // The loads load_positive draws above 0.
 const FLIPPED = new Set(['home_power', 'ac_charger_power', 'dc_charger_power']);
@@ -533,23 +533,20 @@ const allocateFlows = (sources, sinks) => {
     }
     return flows;
 };
+const LOAD_SINK = STAT_SINKS.findIndex(def => !def.key);
 // One interval's source and consumer totals from [values] (kWh per id): LOAD, which has no sensor, is what the sources
 // supply beyond the other consumers.
-const LOAD_SINK = STAT_SINKS.findIndex(def => !def.key);
 const balance = (values, sourceIds, sinkIds) => {
     const read = found => Array.isArray(found) ? found.reduce((sum, id) => sum + (values[id] ?? 0), 0) : 0, sources = sourceIds.map(read), sinks = sinkIds.map(read);
     sinks[LOAD_SINK] = Math.max(0, sumOf(sources) - sinks.reduce((a, b, j) => a + (j === LOAD_SINK ? 0 : b), 0));
     return { sources, sinks };
 };
-// The flows of each interval of [intervals] (start → kWh per id), added up by [slotOf] the interval's start.
-const flowsBy = (intervals, sourceIds, sinkIds, slotOf) => {
-    const slots = new Map();
-    for (const [start, values] of intervals) {
-        const t = slotOf(start), { sources, sinks } = balance(values, sourceIds, sinkIds);
-        const flows = slots.get(t) ?? slots.set(t, STAT_SOURCES.map(() => STAT_SINKS.map(() => 0))).get(t);
-        allocateFlows(sources, sinks).forEach((row, i) => row.forEach((v, j) => { flows[i][j] += v; }));
-    }
-    return slots;
+const noFlows = () => STAT_SOURCES.map(() => STAT_SINKS.map(() => 0));
+// Adds to [flows] the flows of one interval of [values] (kWh per id).
+const addFlows = (flows, values, sourceIds, sinkIds) => {
+    const { sources, sinks } = balance(values, sourceIds, sinkIds);
+    allocateFlows(sources, sinks).forEach((row, i) => row.forEach((v, j) => { flows[i][j] += v; }));
+    return flows;
 };
 
 // The least and greatest of [values]: a chart can hold more points than a call takes arguments.
@@ -688,9 +685,9 @@ const formatPower = kw => {
     const k = Math.abs(kw);
     return k < 999.995 ? `${k.toFixed(2)} kW` : `${(k / 1000).toFixed(2)} MW`;
 };
+const pct = (v, of) => `${(v / of * 100).toFixed(3)}%`;
 // SigenStor and GRID share one row so their tops line up whatever each one's number of lines;
 // the row hangs from its bottom edge, which keeps the taller block inside the scene.
-const pct = (v, of) => `${(v / of * 100).toFixed(3)}%`;
 const lowerStyle = (({ left, columns: [first, second], bottom }) =>
     `left:${pct(left, SCENE.width)};width:${pct(SCENE.width - left, SCENE.width)};bottom:${pct(SCENE.height - bottom, SCENE.height)};grid-template-columns:${pct(second - first, SCENE.width - left)} auto`)(READINGS.lower);
 const placeAt = ([x, y, edge]) => `left:${pct(x, SCENE.width)};${edge}:${pct(edge === 'top' ? y : SCENE.height - y, SCENE.height)}`;
@@ -1676,13 +1673,12 @@ class SigenergyFlowCard extends HTMLElement {
         if (per?.toLowerCase() !== 'kwh' || !cents) return `${number(v)}${unit === '¢/kWh' ? '¢/kWh' : unit ? ` ${unit}` : ''}`;
         return `${number(v * 100)}${cents === '¢' ? '' : ' '}${cents}/kWh`;
     }
-    // Value in kW or kWh when the entity reports W, Wh, MW or MWh.
-    // A key's reading in kW or kWh (or its unit's own), and its number as the entity states it.
     // A key's entity, when Home Assistant has it.
     _entIf(key) {
         const id = this._ent(key);
         return this._has(id) ? id : null;
     }
+    // A key's reading in kW or kWh (or its unit's own), and its number as the entity states it.
     _kw(key) {
         return this._scaled(this._ent(key));
     }
@@ -1692,6 +1688,7 @@ class SigenergyFlowCard extends HTMLElement {
     _unit(id) {
         return this._hass?.states[id]?.attributes?.unit_of_measurement;
     }
+    // Value in kW or kWh when the entity reports W, Wh, MW or MWh.
     _scaled(id) {
         const v = this._num(id);
         return v === null ? null : v * this._factor(id);
@@ -2124,8 +2121,6 @@ class SigenergyFlowCard extends HTMLElement {
         button.setAttribute('aria-pressed', pick === 'power_factor');
         this._text('gridPfValue', pf === null ? '—' : pf.toFixed(2));
     }
-    // The last 24 hours of the chosen reading for every phase that has it; power is voltage × current at each time
-    // either changed. Without the chosen reading's entities, the first available reading is charted.
     // A pick's cell: its [text], disabled without an entity to chart, pressed while [pressed].
     _pickCell(cell, text, enabled, pressed) {
         this._setText(cell, text);
@@ -2150,6 +2145,8 @@ class SigenergyFlowCard extends HTMLElement {
             return item;
         }));
     }
+    // The last 24 hours of the chosen reading for every phase that has it; power is voltage × current at each time
+    // either changed. Without the chosen reading's entities, the first available reading is charted.
     async _loadGridHistory() {
         if (!this._hass) return;
         const shownPhases = Math.max(1, this._gridPhases()), source = this._gridSource();
@@ -2247,7 +2244,7 @@ class SigenergyFlowCard extends HTMLElement {
         this._text('dayForecast', total === null ? '—' : this._energy(total));
         // Before .1 kWh of forecast, today's ratio means little.
         const actual = this._pvTotal('daily_pv_energy', 'third_party_pv_daily_energy'), week = this._forecastWeek;
-                this._parts('forecastPerf', average !== null ? ['(7-day average)']
+        this._parts('forecastPerf', average !== null ? ['(7-day average)']
             : [actual !== null && expected >= .1 ? `(Perf today: ${percentOf(actual, expected)})` : '', week ? `(Perf 7 days: ${percentOf(week.actual, week.forecast)})` : '']);
         this._updateForecastDialog();
     }
@@ -2662,9 +2659,9 @@ class SigenergyFlowCard extends HTMLElement {
                 { ...line('loss', 1), color: 'var(--c-loss)', name: 'Loss', note: v => v < -.005 ? 'negative: readings out of step' : '' },
                 { ...line('eff', 100), color: 'var(--c-eff)', name: 'Efficiency', unit: '%', digits: 1, axis: 'right' },
             ];
-            return { series, window: { end, period: size },
-                text: series[series.length - 1].points.length ? `Last 24 hours · ${minutes}-minute means` : 'Last 24 hours · no loss: the inverter AC power or PV strings are missing' };
-        }, undefined, { hours: 24, signed: true });
+            return series;
+        }, undefined, { hours: 24, signed: true, window: end => ({ end, period: size }),
+            text: series => series.at(-1).points.length ? `Last 24 hours · ${minutes}-minute means` : 'Last 24 hours · no loss: the inverter AC power or PV strings are missing' });
     }
     // The battery's round trip over the last 30 days, corrected for the energy it gained (from the SOC's first and last
     // hourly means). DC: what it discharged over what it charged, from its lifetime counters. AC: what its discharge
@@ -2753,18 +2750,18 @@ class SigenergyFlowCard extends HTMLElement {
         this._text(`${chart}Status`, text);
     }
     // A dialog's chart of today's history and its status (the element [chart]Status): [toSeries] turns each id's points
-    // (and the history's {data, start, end}) into the chart's series, or into {series, window, text} for its own window
-    // and status. With [hours], it shows the last [hours] hours instead; [fit] fits the value axis to the data.
-    // [signed] draws values either side of 0.
-    async _dialogChart(chart, empty, ids, toSeries, top, { hours, fit, signed = false } = {}) {
+    // (and the history's {data, start, end}) into the chart's series. With [hours], it shows the last [hours] hours
+    // instead; [fit] fits the value axis to the data. [signed] draws values either side of 0. [window] gives the chart's
+    // own window from the history's end, and [text] the status for its series.
+    async _dialogChart(chart, empty, ids, toSeries, top, { hours, fit, signed = false, window, text } = {}) {
         const svg = this._id(chart), status = `${chart}Status`, request = bump(svg, '_request');
         this._text(status, 'Loading history…');
         try {
             const end = Date.now(), { start, data } = await this._history(ids, hours ? new Date(end - hours * 3600e3) : undefined);
             if (request !== svg._request) return;
-            const made = toSeries(this._series(data, ids), { data, start, end }), { series, window, text } = Array.isArray(made) ? { series: made } : made;
-            const hasData = this._showChart(svg, series, start, signed, top, window ?? (hours ? { end: Date.now(), fit } : undefined));
-            this._text(status, !hasData ? empty : text ?? (hours ? `Last ${hours} hours` : 'Midnight → now'));
+            const series = toSeries(this._series(data, ids), { data, start, end });
+            const hasData = this._showChart(svg, series, start, signed, top, window?.(end) ?? (hours ? { end: Date.now(), fit } : undefined));
+            this._text(status, !hasData ? empty : text?.(series) ?? (hours ? `Last ${hours} hours` : 'Midnight → now'));
         } catch (e) {
             if (request !== svg._request) return;
             console.error('sigenergy-flow-card: history chart failed:', e);
@@ -3282,8 +3279,8 @@ class SigenergyFlowCard extends HTMLElement {
         note.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 280))}px`;
         note.style.top = `${rect.bottom + 6}px`;
     }
-    // The ids a tile reads for a view other than today's Day: its lifetime counter, else its daily sensor.
-    // A DAILY_TILES entry's sources: its lifetime counters, else its daily sensors ([daily]).
+    // The ids a DAILY_TILES entry reads for a view other than today's Day: its lifetime counters, else its daily
+    // sensors ([daily]).
     _tileSources([, key, , third, statKey, statThird]) {
         const sources = (k, t) => {
             const own = this._ent(k);
@@ -3371,8 +3368,8 @@ class SigenergyFlowCard extends HTMLElement {
         this._id('statNext').disabled = lifetime || statWindow(range, statStep(range, date, 1, this._zone), this._zone)[0] > new Date();
     }
     // Recorder statistics of [ids] by [period], keeping the rows that start in [start, end): Home Assistant also returns
-    // the period that starts at [end] (a day's request ending at midnight gets today's row so far).
-    // Each id's rows in [start, end), with [start] in milliseconds.
+    // the period that starts at [end] (a day's request ending at midnight gets today's row so far). Each row's start
+    // is in milliseconds.
     async _statistics(ids, start, end, period, types = ['change']) {
         const result = await this._hass.callWS({ type: 'recorder/statistics_during_period', start_time: start.toISOString(), end_time: end.toISOString(), statistic_ids: ids, period, types });
         const from = start.getTime(), to = end.getTime();
@@ -3440,7 +3437,11 @@ class SigenergyFlowCard extends HTMLElement {
             const result = await this._statistics(ids, view.start, end, period);
             if (request !== this._barsRequest) return;
             const buckets = this._energyBy(result, ids, t => slotOf(t).getTime());
-            const flowsBySlot = split ? flowsBy(this._energyBy(result, ids), sourceIds, sinkIds, t => slotOf(t).getTime()) : new Map();
+            const flowsBySlot = new Map();
+            if (split) for (const [start, values] of this._energyBy(result, ids)) {
+                const t = slotOf(start).getTime();
+                addFlows(flowsBySlot.get(t) ?? flowsBySlot.set(t, noFlows()).get(t), values, sourceIds, sinkIds);
+            }
             // Every day, month or year of the range, empty or not; Lifetime starts at its first year with data.
             const starts = [], first = buckets.size ? Math.min(...buckets.keys()) : null, step = daily ? [0, 0, 1] : { Year: [0, 1, 0], Lifetime: [1, 0, 0] }[view.range];
             for (let t = view.range === 'Lifetime' ? first : view.start.getTime(); t !== null && t < view.end.getTime() && starts.length < 400;) {
@@ -3483,8 +3484,6 @@ class SigenergyFlowCard extends HTMLElement {
     _chartHeight(svg) {
         return svg === this._id('chart') ? Math.max(120, svg.clientHeight || this.config.metrics.chart_height) : 170;
     }
-    // The energy bars: one stack per slot, supplied above 0 and consumed below (with load_positive, the home's use by
-    // source above and the rest below), on the power chart's axis.
     // Clears [svg] for a chart at its size. [add] appends an SVG element to [parent], else the chart; [scale] maps
     // values from [low] to [max] onto the plot's height; [grid] draws a dashed line and a label at each tick.
     _chartFrame(svg) {
@@ -3500,6 +3499,8 @@ class SigenergyFlowCard extends HTMLElement {
         };
         return { width, height, add, grid, scale: (low, max) => v => 13 + tall - tall * (v - low) / (max - low) };
     }
+    // The energy bars: one stack per slot, supplied above 0 and consumed below (with load_positive, the home's use by
+    // source above and the rest below), on the power chart's axis.
     _plotBars(svg, slots, series) {
         const { width, height, add, grid, scale } = this._chartFrame(svg);
         const up = series.filter(s => s.source), down = series.filter(s => !s.source);
@@ -3588,7 +3589,8 @@ class SigenergyFlowCard extends HTMLElement {
             if (request !== this._statRequest) return;
             const buckets = this._energyBy(result, ids), raw = {};
             for (const values of buckets.values()) for (const [id, value] of Object.entries(values)) raw[id] = (raw[id] ?? 0) + value;
-            const flows = flowsBy(buckets, sourceIds, sinkIds, () => 0).get(0) ?? STAT_SOURCES.map(() => STAT_SINKS.map(() => 0));
+            const flows = noFlows();
+            for (const values of buckets.values()) addFlows(flows, values, sourceIds, sinkIds);
             Object.assign(stat, { flows, sourceIds, sinkIds });
             const debug = this._id('statDebug');
             debug.hidden = !this.config.debug_energy_statistics;
@@ -4037,12 +4039,12 @@ class SigenergyFlowCard extends HTMLElement {
     _loadTotal(loads, t) {
         return loads.reduce((sum, s) => s.breaks?.some(b => b.start < t && t < b.end) ? sum : sum + Math.min(0, this._heldAt(s.points, t) ?? 0), 0);
     }
-    // Each hour's energy (kWh) is its average power, placed at the middle of the hour. A missing hour between the first
-    // and the last breaks the line. With [night], the hours before the first and after the last are night: nothing.
-    // Without it, the line spans the known hours only.
     _clock(t) {
         return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: this._zone });
     }
+    // Each hour's energy (kWh) is its average power, placed at the middle of the hour. A missing hour between the first
+    // and the last breaks the line. With [night], the hours before the first and after the last are night: nothing.
+    // Without it, the line spans the known hours only.
     _hourlyLine(hours, dayStart, night) {
         const end = nextDay(dayStart, this._zone);
         const known = [...hours.keys()].filter(t => t >= dayStart && t < end);
