@@ -2,6 +2,58 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v86
+
+- The Power and Energy metrics chart takes a height ([#37](https://github.com/jyavenard/sigenergy-flow-card/issues/37)).
+  - `metrics: { chart_height: 300 }` sets it in pixels, from 120 to 800.
+  - The default is 270 px, 100 px more than before.
+  - The curves and bars use the extra height. The labels keep their size.
+  - The chart's options go under `metrics:`. The `sigenergy-flow-metrics` card takes them at the root.
+- Power metrics draw 1-minute averages instead of every reading, so the lines are much less jagged.
+  - `metrics: { average: 5 }` sets the minutes: 1, 2, 5, 10, 15, 30 or 60.
+  - `0` draws every reading, as before.
+  - Each reading counts for the time until the next one.
+  - The forecasts and the hourly averages of older days are unchanged.
+  - The SigenStor dialog's inverter chart uses the same `average`, at least 1 minute.
+- Power metrics shade each line down to zero. `metrics: { fill: false }` draws lines only.
+- `metrics: { load_positive: true }` draws the loads above zero ([#38](https://github.com/jyavenard/sigenergy-flow-card/issues/38)).
+  - Home, EVAC and EVDC go above zero, with their forecast.
+  - Battery charging and grid export stay below.
+  - The SigenStor dialog's inverter chart follows the same option.
+- With `load_positive`, the Energy metrics bars show what the home used, and where it came from.
+  - Above zero: the energy Home, EVAC and EVDC used, split into From solar, From battery, From EVDC and From grid.
+  - Below zero: what charged the battery (lighter), then what was exported (darker), each split by source, e.g. Solar → battery or Battery → grid.
+  - Each colour is the source the energy came from.
+  - The split is the same estimate as the Energy statistics diagram, from hourly data (daily for Year and Lifetime).
+  - In the current week or month, a dashed frame shows the day's solar, recorded and forecast. While it tops the bar, solar is expected to cover the day's use.
+- With a charger, a **Total load** line adds up Home, EVAC and EVDC. It's below zero with the other loads, or above with `load_positive`.
+- HOME computed without a home sensor, or with `home_includes_ac_charger`, no longer climbs slowly before a charger starts ([#38](https://github.com/jyavenard/sigenergy-flow-card/issues/38)). Each recorded value holds until the next one.
+- A line shows the battery's state of charge, on a right-hand axis from 0 to 100 %. `metrics: { soc: false }` hides it.
+- The solar forecast covers the whole day.
+  - Today's dashed solar line starts at midnight, behind the solar produced.
+  - Before now, the tooltip shows it as **Solar forecast**.
+  - A previous day shows its forecast too. It comes from the recorded history of the forecast's sensor for the current hour, from Forecast.Solar or Solcast.
+  - That needs the recorder's history, kept 10 days by default.
+- Grid is one line: import above zero, export below.
+  - It was two lines, one per sensor.
+  - The idle sensor's line could slope across a long time with no recorded change.
+- EVDC shows only while a vehicle is connected.
+  - A charger idling at a few watts no longer draws a line or counts in Total load.
+  - "charging" and "discharging" show from 25 W instead of 5 W.
+- The scale fits each side of zero separately, on Power metrics and on the Energy metrics bars. A day that stays mostly above zero uses most of the height.
+  - The gridlines are 1, 2 or 5 × 10ⁿ kW apart.
+  - Power metrics' scale only grows during the day.
+- Home comes before EVAC in the legend and the tooltip.
+- The chart tooltips:
+  - show each period's average, and its peak (▲) when the peak stands out, so a short spike stays visible;
+  - show a time range, e.g. "11:00–11:05", only for periods longer than a minute and wide enough to point at;
+  - line up peaks and values in columns, with tighter line spacing;
+  - highlight the row of the curve or bar segment under the pointer;
+  - key forecast rows with a dash, as the chart draws them.
+- A dialog chart with nothing to show, e.g. "Battery SOC not configured", no longer keeps the chart drawn before.
+- When the recorder's history fails, the SigenStor dialog's inverter chart says "Recorder history unavailable", as the other charts do.
+- The stored energy under Battery level and in the Battery energy dialog uses the browser's number format, like the card's other kWh values.
+
 ## v86-pre4
 
 - Total load no longer climbs before a charger starts ([#38](https://github.com/jyavenard/sigenergy-flow-card/issues/38)).
