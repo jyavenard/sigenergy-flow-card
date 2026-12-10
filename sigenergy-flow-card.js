@@ -170,8 +170,8 @@ const DEFAULT_ENTITIES = {
 // The same keys for sigenergy2mqtt (`sigenergy_backend: sigenergy2mqtt`), with its default entity ID prefix `sigen`
 // and plant 0. Inverter and charger entities carry their Modbus device address: the inverter is assumed at 1, the
 // AC charger at 1 or 2. The AC charger's power was `rated_charging_power` before February 2026; Home Assistant
-// keeps the entity ID it first registered, so installs from before then still have that name. sigenergy2mqtt has
-// no daily energy for a third-party inverter.
+// keeps the entity ID it first registered, so installs from before then still have that name. A key missing here has
+// no default, e.g. the third-party inverter's daily energy, which sigenergy2mqtt doesn't publish.
 const SIGENERGY2MQTT_ENTITIES = {
     pv_power: ['sensor.sigen_0_total_pv_power', 'sensor.sigen_0_plant_pv_power'],
     // General Load Power is the home without the EV chargers; Total Load Power (and consumed_power, which copies it by
@@ -194,27 +194,15 @@ const SIGENERGY2MQTT_ENTITIES = {
     remote_ems: ['switch.sigen_0_plant_remote_ems'],
     grid_export_limit: ['number.sigen_0_plant_grid_max_export_limit'],
     grid_import_limit: ['number.sigen_0_plant_grid_max_import_limit'],
-    grid_voltage: [],
     ...gridPhaseEntities(phase => `sensor.sigen_0_inverter_1_phase_${phase}`, phase => `sensor.sigen_0_plant_grid_phase_${phase}`),
     grid_power_factor: ['sensor.sigen_0_inverter_1_power_factor'],
-    grid_import_price: [],
-    grid_export_price: [],
     ac_charger_power: ['sensor.sigen_0_ac_charger_1_charging_power', 'sensor.sigen_0_ac_charger_2_charging_power', 'sensor.sigen_0_ac_charger_1_rated_charging_power', 'sensor.sigen_0_ac_charger_2_rated_charging_power'],
     ac_charger_state: ['sensor.sigen_0_ac_charger_1_running_state', 'sensor.sigen_0_ac_charger_2_running_state'],
     ac_charger_total_energy: ['sensor.sigen_0_ac_charger_1_total_energy_consumed', 'sensor.sigen_0_ac_charger_2_total_energy_consumed'],
-    ac_charger_vehicle_soc: [],
-    ac_charger_vehicle_range: [],
-    ac_charger_power_2: [],
-    ac_charger_state_2: [],
-    ac_charger_total_energy_2: [],
-    ac_charger_vehicle_soc_2: [],
-    ac_charger_vehicle_range_2: [],
     dc_charger_power: ['sensor.sigen_0_dc_charger_1_output_power'],
     dc_charger_state: ['sensor.sigen_0_dc_charger_1_running_state'],
     dc_charger_vehicle_soc: ['sensor.sigen_0_dc_charger_1_vehicle_soc'],
     dc_charger_limit: ['number.sigen_0_dc_charger_1_max_charging_power_limit'],
-    car_charging: [],
-    car_charging_2: [],
     dc_charger_lifetime_charged_energy: ['sensor.sigen_0_evdc_total_charge_energy', 'sensor.sigen_0_si_evdc_total_charge_energy', 'sensor.sigen_0_dc_charger_1_total_charging_capacity'],
     dc_charger_lifetime_discharged_energy: ['sensor.sigen_0_evdc_total_discharge_energy', 'sensor.sigen_0_si_evdc_total_discharge_energy', 'sensor.sigen_0_dc_charger_1_total_discharging_capacity'],
     // plant_pv_power is the Sigenergy PV alone; total_pv_power, total_daily_pv_energy and lifetime_pv_energy add the
@@ -222,7 +210,6 @@ const SIGENERGY2MQTT_ENTITIES = {
     pv_strings_power: ['sensor.sigen_0_plant_pv_power', 'sensor.sigen_0_inverter_1_pv_power'],
     pv_strings_lifetime_energy: ['sensor.sigen_0_si_total_self_pv_generation', 'sensor.sigen_0_plant_lifetime_pv_energy', 'sensor.sigen_0_inverter_1_lifetime_pv_energy'],
     third_party_pv_power: ['sensor.sigen_0_third_party_pv_power'],
-    third_party_pv_daily_energy: [],
     third_party_pv_lifetime_energy: ['sensor.sigen_0_third_party_pv_lifetime_production', 'sensor.sigen_0_si_total_third_party_pv_generation'],
     inverter_active_power: ['sensor.sigen_0_inverter_1_active_power'],
     inverter_loss_power: ['sensor.sigen_0_inverter_1_self_consumed_power'],
@@ -678,6 +665,7 @@ const flowWord = (kw, pos, neg, idle = '') => kw === null ? '' : kw > .025 ? pos
 // Import less export, null without either.
 const netGrid = (imp, exp) => imp === null && exp === null ? null : (imp ?? 0) - (exp ?? 0);
 const percentOf = (part, whole) => `${Math.round(part / whole * 100)}%`;
+const oneDecimal = v => v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const withUnit = (name, unit) => unit ? `${name} (${unit})` : name;
 // The decimals [v] needs, up to 4.
 const decimalsOf = v => { let d = 0; while (d < 4 && Math.abs(Math.round(v * 10 ** d) - v * 10 ** d) > 1e-6) d++; return d; };
@@ -1622,7 +1610,7 @@ class SigenergyFlowCard extends HTMLElement {
         return part ? `${id.slice(0, dot + 1)}${stems[part]}${object.slice(part.length)}` : id;
     }
     _defaults(key) {
-        return (this._defaultIds ??= {})[key] ??= this._backend.entities[key].map(id => this._localId(id));
+        return (this._defaultIds ??= {})[key] ??= (this._backend.entities[key] ?? []).map(id => this._localId(id));
     }
     // The pv_strings given by name read the backend's pattern.
     _pvPatterns() {
@@ -2174,9 +2162,7 @@ class SigenergyFlowCard extends HTMLElement {
         this._id('gridLegend').hidden = phases.length < 2;
         this._legend('gridLegend', phases.map((phase, i) => [PV_COLORS[i], `Phase ${phase?.toUpperCase()}`]));
         if (!phases.length) {
-            this._id('gridChart').replaceChildren();
-            this._text('gridChartStatus', 'Not available');
-            return;
+            return this._chartMissing('gridChart', 'Not available');
         }
         // Each phase's entities, with its active power to sign the grid sensor's current.
         const signedAmps = kind === 'current' && source === 'grid';
@@ -2208,20 +2194,14 @@ class SigenergyFlowCard extends HTMLElement {
     _updateEnergy() {
         if (!this._hass || !this._id('energyDialog')?.open) return;
         const soc = this._num(this._socEntity), cap = this._kw('battery_capacity');
-        this._text('energyNow', soc === null || cap === null ? '—' : `${(soc * cap / 100).toFixed(1)} kWh`);
-        this._text('energyOf', cap === null ? '' : `of ${cap.toFixed(1)} kWh rated capacity${soc === null ? '' : ` · ${soc.toFixed(1)}%`}`);
+        this._text('energyNow', soc === null || cap === null ? '—' : this._kwh(soc * cap / 100));
+        this._text('energyOf', cap === null ? '' : `of ${this._kwh(cap)} rated capacity${soc === null ? '' : ` · ${soc.toFixed(1)}%`}`);
     }
     async _loadEnergyHistory() {
         if (!this._hass) return;
         const cap = this._kw('battery_capacity');
-        if (cap === null) {
-            this._text('energyChartStatus', 'Rated capacity unavailable');
-            return;
-        }
-        if (!this._socEntity) {
-            this._text('energyChartStatus', 'Battery SOC not configured');
-            return;
-        }
+        if (cap === null) return this._chartMissing('energyChart', 'Rated capacity unavailable');
+        if (!this._socEntity) return this._chartMissing('energyChart', 'Battery SOC not configured');
         await this._dialogChart('energyChart', 'No recorded battery history today', [this._socEntity],
             ([points]) => [{ points: points.map(p => ({ t: p.t, v: p.v * cap / 100 })), color: 'var(--c-battery)', name: 'Stored', unit: 'kWh' }], Math.ceil(cap / 2) * 2);
     }
@@ -2360,10 +2340,7 @@ class SigenergyFlowCard extends HTMLElement {
     async _loadForecastChart() {
         if (!this._hass) return;
         const ids = this._pvSources('daily_pv_energy', 'third_party_pv_daily_energy').filter(id => this._has(id));
-        if (!ids.length || !this._ent('solar_forecast_today')) {
-            this._text('forecastChartStatus', 'Solar forecast not configured');
-            return;
-        }
+        if (!ids.length || !this._ent('solar_forecast_today')) return this._chartMissing('forecastChart', 'Solar forecast not configured');
         await this._dialogChart('forecastChart', 'No recorded solar history today', ids, sources => {
             const now = Date.now(), midnight = zoneMidnight(now, this._zone).getTime();
             // A daily counter can reset some time after midnight: what it read before its last drop is yesterday's.
@@ -2653,15 +2630,11 @@ class SigenergyFlowCard extends HTMLElement {
     async _loadInverterHistory() {
         if (!this._hass) return;
         const minutes = Math.max(1, this.config.metrics.average), size = minutes * 60e3;
-        const svg = this._id('invChart'), request = bump(svg, '_request');
         const batId = this.config.battery_present ? this._entIf('battery_power') : null;
         const keys = ['battery_power', 'dc_charger_power', 'inverter_active_power', 'inverter_loss_power', 'third_party_pv_power', 'grid_import_power', 'grid_export_power'];
         const ids = [...new Set([...this._pv.map(pv => pv.power), ...keys.map(key => this._ent(key))].filter(id => this._has(id)))];
-        if (!ids.length) return this._text('invChartStatus', 'No inverter entities found');
-        this._text('invChartStatus', 'Loading history…');
-        try {
-            const end = Date.now(), { start, data } = await this._history(ids, new Date(end - 24 * 3600e3));
-            if (request !== svg._request) return;
+        if (!ids.length) return this._chartMissing('invChart', 'No inverter entities found');
+        await this._dialogChart('invChart', 'No recorded inverter history', ids, (recorded, { data, start, end }) => {
             const buckets = this._inverterBuckets(data, ids, start, end, size);
             // [keep]: the values it refuses are left out, the line broken there.
             const line = (key, scale, keep = () => true) => {
@@ -2682,19 +2655,16 @@ class SigenergyFlowCard extends HTMLElement {
                 { ...line('input', 1), color: 'var(--c-solar)', name: 'Intake' },
                 { ...line('pv', 1, v => v > .005), color: 'var(--c-solar)', name: 'Solar DC', tipOnly: true },
                 ...(batId ? [flowing ? { ...line('bat', -1), color: 'var(--c-battery)', name: 'Battery', note: charging }
-                    : { points: this._series(data, [batId])[0].map(p => ({ t: p.t, v: p.v * k })), color: 'var(--c-battery)', name: 'Battery', note: charging }] : []),
+                    : { points: recorded[ids.indexOf(batId)].map(p => ({ t: p.t, v: p.v * k })), color: 'var(--c-battery)', name: 'Battery', note: charging }] : []),
                 ...(dcRan ? [{ ...line('dc', -1, carrying), color: 'var(--c-dc)', name: 'EVDC', note: v => flowWord(v, 'V2X', 'charging'),
                     ...(this.config.metrics.load_positive ? { sign: -1 } : {}) }] : []),
                 { ...line('ac', 1), color: 'var(--c-home)', name: 'AC', note: v => v > .005 ? 'output' : v < -.005 ? 'drawn' : '' },
                 { ...line('loss', 1), color: 'var(--c-loss)', name: 'Loss', note: v => v < -.005 ? 'negative: readings out of step' : '' },
                 { ...line('eff', 100), color: 'var(--c-eff)', name: 'Efficiency', unit: '%', digits: 1, axis: 'right' },
             ];
-            const hasData = this._showChart(svg, series, start, true, undefined, { end, period: size });
-            this._text('invChartStatus', !hasData ? 'No recorded inverter history' : series[series.length - 1].points.length ? `Last 24 hours · ${minutes}-minute means` : 'Last 24 hours · no loss: the inverter AC power or PV strings are missing');
-        } catch (e) {
-            if (request !== svg._request) return;
-            this._text('invChartStatus', 'History unavailable');
-        }
+            return { series, window: { end, period: size },
+                text: series[series.length - 1].points.length ? `Last 24 hours · ${minutes}-minute means` : 'Last 24 hours · no loss: the inverter AC power or PV strings are missing' };
+        }, undefined, { hours: 24, signed: true });
     }
     // The battery's round trip over the last 30 days, corrected for the energy it gained (from the SOC's first and last
     // hourly means). DC: what it discharged over what it charged, from its lifetime counters. AC: what its discharge
@@ -2754,10 +2724,7 @@ class SigenergyFlowCard extends HTMLElement {
     }
     async _loadSocHistory() {
         if (!this._hass) return;
-        if (!this._socEntity) {
-            this._text('socChartStatus', 'Battery SOC not configured');
-            return;
-        }
+        if (!this._socEntity) return this._chartMissing('socChart', 'Battery SOC not configured');
         await this._dialogChart('socChart', 'No recorded battery history today', [this._socEntity],
             ([points]) => [{ points, color: 'var(--c-battery)', name: 'SOC', unit: '%' }], 100);
     }
@@ -2767,10 +2734,7 @@ class SigenergyFlowCard extends HTMLElement {
         const third = this._ent('third_party_pv_power');
         if (this._has(third) && this._hasThirdPartyPv()) strings.push({ name: 'Third-party PV', power: third, color: 'var(--pv-third)' });
         const ids = strings.map(pv => pv.power);
-        if (!ids.length) {
-            this._text('pvChartStatus', 'No PV power entities configured');
-            return;
-        }
+        if (!ids.length) return this._chartMissing('pvChart', 'No PV power entities configured');
         await this._dialogChart('pvChart', 'No recorded PV history today', ids, series => series.map((points, i) => {
             const factor = this._factor(ids[i]);
             return { points: points.map(p => ({ t: p.t, v: p.v * factor })), color: strings[i].color, name: strings[i].name };
@@ -2781,17 +2745,26 @@ class SigenergyFlowCard extends HTMLElement {
         const query = `history/period/${encodeURIComponent(start.toISOString())}?filter_entity_id=${encodeURIComponent(ids.join(','))}&end_time=${encodeURIComponent(end.toISOString())}&minimal_response&no_attributes`;
         return { start: start.getTime(), data: await this._hass.callApi('GET', query) };
     }
-    // A dialog's chart of today's history and its status (the element [chart]Status): [toSeries] turns each id's points into the chart's series.
-    // With [hours], it shows the last [hours] hours instead; [fit] fits the value axis to the data.
+    // A dialog's chart with nothing to draw: [text] says why, and a load still under way is dropped.
+    _chartMissing(chart, text) {
+        const svg = this._id(chart);
+        bump(svg, '_request');
+        svg.replaceChildren();
+        this._text(`${chart}Status`, text);
+    }
+    // A dialog's chart of today's history and its status (the element [chart]Status): [toSeries] turns each id's points
+    // (and the history's {data, start, end}) into the chart's series, or into {series, window, text} for its own window
+    // and status. With [hours], it shows the last [hours] hours instead; [fit] fits the value axis to the data.
     // [signed] draws values either side of 0.
     async _dialogChart(chart, empty, ids, toSeries, top, { hours, fit, signed = false } = {}) {
         const svg = this._id(chart), status = `${chart}Status`, request = bump(svg, '_request');
         this._text(status, 'Loading history…');
         try {
-            const { start, data } = await this._history(ids, hours ? new Date(Date.now() - hours * 3600e3) : undefined);
+            const end = Date.now(), { start, data } = await this._history(ids, hours ? new Date(end - hours * 3600e3) : undefined);
             if (request !== svg._request) return;
-            const hasData = this._showChart(svg, toSeries(this._series(data, ids)), start, signed, top, hours ? { end: Date.now(), fit } : undefined);
-            this._text(status, hasData ? hours ? `Last ${hours} hours` : 'Midnight → now' : empty);
+            const made = toSeries(this._series(data, ids), { data, start, end }), { series, window, text } = Array.isArray(made) ? { series: made } : made;
+            const hasData = this._showChart(svg, series, start, signed, top, window ?? (hours ? { end: Date.now(), fit } : undefined));
+            this._text(status, !hasData ? empty : text ?? (hours ? `Last ${hours} hours` : 'Midnight → now'));
         } catch (e) {
             if (request !== svg._request) return;
             console.error('sigenergy-flow-card: history chart failed:', e);
@@ -2803,7 +2776,7 @@ class SigenergyFlowCard extends HTMLElement {
         return v === null ? '—' : formatPower(v)
     }
     _kwh(v) {
-        return `${v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}\u00A0kWh`;
+        return `${oneDecimal(v)}\u00A0kWh`;
     }
     // Lifetime charged / discharged; discharged (V2G / V2H) is left out while it reads 0.
     _lifetime(charged, discharged) {
@@ -3091,7 +3064,7 @@ class SigenergyFlowCard extends HTMLElement {
         this._id('socLevel').dataset.entity = this._socEntity ?? '';
         this._text('socLarge', soc === null ? '—' : `${soc.toFixed(1)}%`);
         this._id('socFill').style.width = `${Math.min(100, Math.max(0, soc ?? 0))}%`;
-        this._text('capacityText', cap === null ? '' : `${((soc ?? 0) * cap / 100).toFixed(1)} of ${cap.toFixed(1)} kWh`);
+        this._text('capacityText', cap === null ? '' : `${oneDecimal((soc ?? 0) * cap / 100)} of ${this._kwh(cap)}`);
     }
     // Today's sunrise and sunset, for the scene's day and night; the chart shows those of the day it shows.
     _updateSunTimes() {
