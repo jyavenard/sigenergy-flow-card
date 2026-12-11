@@ -1,6 +1,6 @@
 # Prompt for a new car
 
-Attach, in this order, `car-source-day.png` and `car-source-night.png` (from `python3 tools/make-car.py --sources DIR`) and a photo of the real car in its colour. Replace `{CAR_MODEL}` and `{CAR_COLOUR}` and paste the text below.
+Run `python3 tools/make-car.py --write-sources DIR`: it writes `car-source-day.png` and `car-source-night.png` into `DIR`. Attach, in this order, those two images and a photo of the real car in its colour. Replace `{CAR_MODEL}` and `{CAR_COLOUR}` and paste the text below.
 
 - Use a new chat for each car: earlier images and requests leak into later ones.
 - If the result is broken, ask for one image per request, day first.
@@ -24,7 +24,7 @@ The new car:
 
 Keep the garage as it is: its walls, pillar, back wall, floor, lights and the plants in front. The wooden back wall must keep exactly its original colour, brightness and slats all around the car, with no lighter or darker patch. Keep the image at 1676 × 469. Before delivering, compare each result with its original. A shift of a few pixels, a slight change of scale, or different textures and lighting outside the garage are fine: they are corrected afterwards, so don't redo the image for them. Redo it only if the image was cropped, zoomed or reframed, the house was clearly moved or redrawn, or something in the garage other than the car and its shadow changed.
 
-Deliver car-day.png and car-night.png.
+Deliver the two results as downloadable PNG files at 1676 × 469, named car-day.png and car-night.png, not only as images shown in the chat.
 ```
 
-Then make the overlays with `python3 tools/make-car.py car-day.png car-night.png cars/<name>` and check the preview: the tool corrects small shifts and refuses a redrawn house, but not a car that is badly drawn, too large or in the wrong place.
+Download both files, then make the overlays with `python3 tools/make-car.py car-day.png car-night.png cars/<name> --model "<model>" --colour "<colour>"`, as in the README. Check the preview: the tool corrects small shifts and refuses a redrawn house, but not a car that is badly drawn, too large or in the wrong place.

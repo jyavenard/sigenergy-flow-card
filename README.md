@@ -1346,7 +1346,7 @@ While the entity is unknown or unavailable, or its state isn't a car's name, the
 
 To make another car:
 
-1. Run `python3 tools/make-car.py --sources DIR`. It writes `car-source-day.png` and `car-source-night.png`: the card's photos without the charger.
+1. Run `python3 tools/make-car.py --write-sources DIR`. It writes `car-source-day.png` and `car-source-night.png` into `DIR`: the card's photos without the charger.
 2. Ask an image generator (ChatGPT and Gemini work) to edit them, with the request in [`cars/PROMPT.md`](cars/PROMPT.md). Attach a photo of the real car as a reference. The request asks it to:
    - replace the car in the garage with your model and colour;
    - park it in the same place, at the same size and angle;

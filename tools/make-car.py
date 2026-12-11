@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the car overlays for the card's car_image / car_image_night from two edited scenes.
 
-Each scene is one of the images --sources writes (the card's photos without the charger, at
+Each scene is one of the images --write-sources writes (the card's photos without the charger, at
 1676 x 469) with a different car in the garage, as an image generator returns it. The scene is
 aligned to the card's photo (scale, a vertical scale if the generator squashed or stretched it,
 and offset, matched on the house outside the garage), refused if the house still differs too
@@ -15,7 +15,7 @@ writes cars/model-y-glacier-blue-day.avif, -night.avif and a -preview.png of bot
 --model and --colour, the car is also added to cars.json beside the overlays (the list of cars the card's
 `car` option names), and the README's list of cars is rewritten from it.
 
-    python3 tools/make-car.py --sources DIR
+    python3 tools/make-car.py --write-sources DIR
 
 writes the images to edit, car-source-day.png and car-source-night.png, in DIR.
 """
@@ -92,19 +92,19 @@ def main():
     parser.add_argument('night', nargs='?')
     parser.add_argument('out', nargs='?', help='output path without the -day.avif / -night.avif suffix')
     parser.add_argument('--max-error', type=float, default=12, help='refuse a scene whose house differs more than this after alignment')
-    parser.add_argument('--sources', metavar='DIR', help='write the images to edit in DIR instead')
+    parser.add_argument('--write-sources', metavar='DIR', help='write the images to edit (car-source-day.png, car-source-night.png) into DIR instead')
     parser.add_argument('--model', help='the car\'s model, e.g. "BYD Atto 3", to add it to cars.json')
     parser.add_argument('--colour', help='the car\'s colour, with --model')
     args = parser.parse_args()
-    if args.sources:
-        sources = pathlib.Path(args.sources)
+    if args.write_sources:
+        sources = pathlib.Path(args.write_sources)
         sources.mkdir(parents=True, exist_ok=True)
         for time in ('day', 'night'):
             embed.place(f'house_{time}.png').crop((0, embed.EXTRA_TOP, embed.WIDTH, embed.EXTRA_TOP + ROWS)).save(sources / f'car-source-{time}.png')
         print(f'wrote car-source-day.png and car-source-night.png in {sources}')
         return
     if not args.out:
-        parser.error('give the day and night scenes and the output path, or --sources DIR')
+        parser.error('give the day and night scenes and the output path, or --write-sources DIR')
     out = pathlib.Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     previews = []
