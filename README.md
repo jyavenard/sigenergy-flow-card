@@ -1321,6 +1321,7 @@ While the entity is unknown or unavailable, or its state isn't a car's name, the
 
 <!-- cars: generated from cars/cars.json by tools/make-car.py -->
 - `audi-q4-etron-black`: Audi Q4 e-tron, Black
+- `byd-atto1-arctic-blue`: BYD Atto 1, Arctic Blue
 - `byd-atto3-orange`: BYD Atto 3, Orange
 - `byd-seal-indigo-grey`: BYD Seal, Indigo Grey
 - `leapmotor-b10-starry-night-blue`: Leapmotor B10, Starry Night Blue

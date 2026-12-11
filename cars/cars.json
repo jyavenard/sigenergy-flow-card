@@ -1,5 +1,6 @@
 [
   {"id": "audi-q4-etron-black", "model": "Audi Q4 e-tron", "colour": "Black"},
+  {"id": "byd-atto1-arctic-blue", "model": "BYD Atto 1", "colour": "Arctic Blue"},
   {"id": "byd-atto3-orange", "model": "BYD Atto 3", "colour": "Orange"},
   {"id": "byd-seal-indigo-grey", "model": "BYD Seal", "colour": "Indigo Grey"},
   {"id": "leapmotor-b10-starry-night-blue", "model": "Leapmotor B10", "colour": "Starry Night Blue"},
