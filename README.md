@@ -1323,6 +1323,7 @@ While the entity is unknown or unavailable, or its state isn't a car's name, the
 - `audi-q4-etron-black`: Audi Q4 e-tron, Black
 - `byd-atto3-orange`: BYD Atto 3, Orange
 - `byd-seal-indigo-grey`: BYD Seal, Indigo Grey
+- `leapmotor-b10-starry-night-blue`: Leapmotor B10, Starry Night Blue
 - `lotus-eletre-red`: Lotus Eletre, Red
 - `mazda-cx80-machine-grey`: Mazda CX-80 PHEV, Machine Grey Metallic
 - `mg-zsev-diamond-red`: MG ZS EV Excite, Diamond Red
