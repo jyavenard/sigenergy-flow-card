@@ -91,6 +91,10 @@ const DEFAULT_ENTITIES = {
     grid_status: ['sensor.sigen_plant_grid_connection_status'],
     grid_import_power: ['sensor.sigen_plant_grid_import_power'],
     grid_export_power: ['sensor.sigen_plant_grid_export_power'],
+    // A generator on the Gateway: its power (by default the balance while it runs) and its lifetime energy (disabled by
+    // default).
+    generator_power: [],
+    stat_generator: ['sensor.sigen_plant_total_energy_output_of_oil_fueled_generator'],
     phase_mode: ['switch.sigen_plant_independent_phase_power_control'],
     // Battery modules dialog: the stored battery and PV limits, in force while power_limits_switch (Modbus V2.10) or
     // Remote EMS is on (all disabled by default).
@@ -186,6 +190,8 @@ const SIGENERGY2MQTT_ENTITIES = {
     grid_status: ['sensor.sigen_0_plant_grid_status'],
     grid_import_power: ['sensor.sigen_0_grid_sensor_import_power'],
     grid_export_power: ['sensor.sigen_0_grid_sensor_export_power'],
+    generator_power: [],
+    stat_generator: ['sensor.sigen_0_plant_total_generator_output_energy', 'sensor.sigen_0_si_total_generator_output_energy'],
     phase_mode: ['switch.sigen_0_plant_independent_phase_power_control'],
     ess_charge_limit: ['number.sigen_0_plant_max_charging_limit'],
     ess_discharge_limit: ['number.sigen_0_plant_max_discharging_limit'],
@@ -907,7 +913,7 @@ class SigenergyFlowCard extends HTMLElement {
         <div class="node lead" style="${placeAt(READINGS.home)}"><button id="homeButton" title="Show home power usage" disabled><strong id="home">—</strong><small>HOME<span id="homeMore" hidden> ›</span></small></button></div>
         <div class="lower" style="${lowerStyle}">
           ${battery ? '<div class="node"><button id="batteryButton" title="Show SigenStor details"><strong><span id="battery">—</span><span class="limit" id="batteryLimit" hidden>' + LIMIT_ICON + '</span><span class="eff" id="batteryEff" hidden></span></strong><small>SigenStor · <span id="soc">—</span> ›</small></button><em id="battStatus"></em></div>' : ''}
-          <div class="node" id="gridNode"${battery ? '' : ' style="grid-column:2"'}><button id="gridButton" title="Show grid details"><strong><span id="grid">—</span><span class="limit" id="gridLimit" hidden>${LIMIT_ICON}</span></strong><small>GRID <span class="nobreak"><span id="gridLabel"></span><span id="gridMore"> ›</span></span></small></button><em id="gridStatus"></em><em id="phaseMode"></em></div>
+          <div class="node" id="gridNode"${battery ? '' : ' style="grid-column:2"'}><button id="gridButton" title="Show grid details"><strong><span id="grid">—</span><span class="limit" id="gridLimit" hidden>${LIMIT_ICON}</span></strong><small><span id="gridName">GRID</span> <span class="nobreak"><span id="gridLabel"></span><span id="gridMore"> ›</span></span></small></button><em id="gridStatus"></em><em id="phaseMode"></em></div>
         </div>
         <div class="sidecol" id="chargers">
           <div class="node" id="acNode"><strong id="ac">—</strong><small id="acName">AC CHARGER</small><em id="acSoc"></em><em id="acTotal"></em></div>
@@ -1715,6 +1721,25 @@ class SigenergyFlowCard extends HTMLElement {
     // Off Grid (Auto) or (Manual), as grid_status reports it.
     _offGrid() {
         return /^off[ _]?grid/i.test(this._hass?.states[this._ent('grid_status')]?.state ?? '');
+    }
+    // A generator on the Gateway supplies the plant: grid_status reads 3 (Sigenergy ESS's on_generator, sigenergy2mqtt's
+    // "Unknown Status: 3"), generator_power is above 25 W, or the generator's lifetime energy rose in the last 10 minutes.
+    _onGenerator() {
+        const status = this._hass?.states[this._ent('grid_status')]?.state ?? '';
+        if (/^on[ _]generator$|: 3$/i.test(status)) return true;
+        if (this.config.entities?.generator_power) return (this._kw('generator_power') ?? 0) > .025;
+        const total = this._kw('stat_generator'), seen = this._generatorSeen;
+        if (total === null) return false;
+        if (!seen || total < seen.total) this._generatorSeen = { total, at: 0 };
+        else if (total > seen.total) this._generatorSeen = { total, at: Date.now() };
+        return Date.now() - this._generatorSeen.at < 600e3;
+    }
+    // The generator's power in kW: generator_power, else what the home, the battery and the chargers take beyond the
+    // solar and the grid. Null when HOME is itself that balance.
+    _generatorPower(pv, imp, exp, bat, ac, dc, home) {
+        if (this.config.entities?.generator_power) return this._kw('generator_power');
+        if (this._homeFromBalance() || home === null || bat === null) return null;
+        return Math.max(0, home + bat + (ac ?? 0) + (dc ?? 0) - (pv ?? 0) - (netGrid(imp, exp) ?? 0));
     }
     // The battery's remaining time at the current power, as "1h10m to 20%": while charging, to its charge
     // cut-off SOC; while discharging, to its Backup SOC on grid (where it stops then) and to its discharge cut-off SOC off
@@ -3009,6 +3034,7 @@ class SigenergyFlowCard extends HTMLElement {
           , ac2 = this._kw('ac_charger_power_2')
           , dc = this._kw('dc_charger_power');
         const hasAc = this._has(e('ac_charger_power')), hasAc2 = this._has(e('ac_charger_power_2')), hasDc = this._has(e('dc_charger_power'));
+        const generator = !this._offGrid() && this._onGenerator(), genKw = generator ? this._generatorPower(pv, imp, exp, bat, this._acPower(), dc, home) : null;
         this._id('dcGear').hidden = !this._has(e('dc_charger_limit'));
         this._id('acNode').hidden = !hasAc;
         this._id('ac2Node').hidden = !hasAc2;
@@ -3058,7 +3084,7 @@ class SigenergyFlowCard extends HTMLElement {
             this._text('batteryEff', eff === null ? '' : `(η\u00A0${Math.round(eff * 100)}%)`);
             this._text('soc', soc === null ? '—' : `${soc.toFixed(1)}%`);
             const battStatus = flowWord(bat, 'Charging', 'Discharging', 'Idle'), remaining = this._batteryRemaining(bat, soc, home);
-            this._learnOverhead(pv, imp, exp, bat, this._acPower(), dc, home);
+            if (!generator) this._learnOverhead(pv, imp, exp, bat, this._acPower(), dc, home);
             // The bracket stays on one line: a narrow column wraps before it.
             this._text('battStatus', remaining ? `${battStatus} (${remaining})` : battStatus);
         }
@@ -3071,18 +3097,20 @@ class SigenergyFlowCard extends HTMLElement {
             this._wasOffGrid = off;
             this._fitScene();
         }
-        this._text('grid', this._power(grid));
-        this._showLimit('gridLimit', { export: exp, import: imp }, limits, false);
+        // While a generator runs, GRID shows it, as the Sigenergy app does.
+        this._text('gridName', generator ? 'GENERATOR' : 'GRID');
+        this._text('grid', generator ? genKw === null ? '—' : this._power(genKw) : this._power(grid));
+        this._showLimit('gridLimit', generator ? {} : { export: exp, import: imp }, limits, false);
         const gridWord = flowWord(grid, 'Importing', 'Exporting', 'Idle')
           , price = grid > 0.025 ? this._gridPrice('import') : grid < -.025 ? this._gridPrice('export') : '';
-        this._text('gridStatus', price ? `${gridWord} · ${price}` : gridWord);
+        this._text('gridStatus', generator ? 'Running' : price ? `${gridWord} · ${price}` : gridWord);
         const phases = this._gridPhases();
         this._id('gridButton').disabled = !phases;
         this._id('gridMore').hidden = !phases;
         const loads = this._homeLoads().length;
         this._id('homeButton').disabled = !loads;
         this._id('homeMore').hidden = !loads;
-        this._text('gridLabel', this.config.show_grid_voltage ? this._gridLabel(phases) : '');
+        this._text('gridLabel', this.config.show_grid_voltage && !generator ? this._gridLabel(phases) : '');
         const phase = this._hass.states[e('phase_mode')]?.state;
         this._text('phaseMode', !this.config.show_phase_mode ? '' : phase === 'on' ? 'Power Per Phase Mode' : phase === 'off' ? 'Total Power Mode' : '');
         this._parts('dcLifetime', !this.config.show_lifetime ? [] : this._lifetime(this._kw('dc_charger_lifetime_charged_energy'), this._kw('dc_charger_lifetime_discharged_energy')));
@@ -3130,7 +3158,7 @@ class SigenergyFlowCard extends HTMLElement {
         this._flow('inverterFlow', inverter);
         this._flow('homeFlow', home);
         this._flow('homeBranch', home);
-        this._flow('gridFlow', grid === null ? null : -grid);
+        this._flow('gridFlow', generator ? genKw === null ? null : -genKw : grid === null ? null : -grid);
         this._updatePv();
         this._updateGrid();
         this._updateHome();

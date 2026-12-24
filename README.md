@@ -158,6 +158,10 @@ Between sunset and sunrise, or with `style: night`, the card shows the night pho
 - The current weather at the top left, as in Sigenergy's app. An icon shows the condition, with a moon after sunset, next to the temperature. Tap it for the forecast.
 - Power readings for solar, home, SigenStor (with its state of charge), grid, and the AC and DC chargers when present.
 - Off grid, GRID and its line are hidden, and the title ends with "(Off Grid)" (from `grid_status`).
+- While a generator on the Gateway runs, GRID shows it instead, as in Sigenergy's app: **GENERATOR**, its power and "Running".
+  - It shows while `grid_status` reports the generator. Sigenergy ESS 2.1.1 and later report **On Generator**. sigenergy2mqtt reports "Unknown Status: 3".
+  - It also shows while the generator's lifetime energy (`stat_generator`) rises. Both integrations create that sensor disabled.
+  - No integration reads the generator's power. The card shows what the home, the battery and the chargers take beyond the solar and the grid, as the app does. Set `generator_power` to use an entity instead, e.g. a Derivative helper on the lifetime energy.
 
 **The battery's remaining time**
 
@@ -971,6 +975,8 @@ sigenergy_backend: sigenergy2mqtt
 | `grid_status` | `sensor.sigen_0_plant_grid_status` |
 | `grid_import_power` | `sensor.sigen_0_grid_sensor_import_power` |
 | `grid_export_power` | `sensor.sigen_0_grid_sensor_export_power` |
+| `generator_power` | none (computed) |
+| `stat_generator` | `sensor.sigen_0_plant_total_generator_output_energy`, fallback `sensor.sigen_0_si_total_generator_output_energy` |
 | `phase_mode` | `switch.sigen_0_plant_independent_phase_power_control` |
 | `ess_charge_limit` | `number.sigen_0_plant_max_charging_limit` |
 | `ess_discharge_limit` | `number.sigen_0_plant_max_discharging_limit` |
@@ -1165,6 +1171,8 @@ Units:
 | `grid_status` | `sensor.sigen_plant_grid_connection_status` | On or off grid. Off grid, GRID is hidden and the title ends with "(Off Grid)". Also the remaining time's target. Without it, or with `false`, the card assumes on grid. |
 | `grid_import_power` | `sensor.sigen_plant_grid_import_power` | GRID value and status, wire, chart. Positive while importing. |
 | `grid_export_power` | `sensor.sigen_plant_grid_export_power` | GRID value and status, wire, chart. Positive while exporting. |
+| `generator_power` | none (computed) | The generator's power while it runs, shown in GRID's place. Without it, the card computes it from the other flows. |
+| `stat_generator` | `sensor.sigen_plant_total_energy_output_of_oil_fueled_generator` | The generator's lifetime energy. While it rises, GRID shows the generator. Disabled by default in the Sigenergy integration. |
 | `phase_mode` | `switch.sigen_plant_independent_phase_power_control` | Phase power mode line under GRID |
 | `ess_charge_limit` | `number.sigen_plant_ess_maximum_charging_power_limit`, fallback `number.sigen_plant_ess_max_charging_limit` | The battery charge limit, beside SigenStor and in the battery modules dialog while limits are in force (see [Battery modules](#battery-modules)). Disabled by default in the Sigenergy integration. |
 | `ess_discharge_limit` | `number.sigen_plant_ess_maximum_discharging_power_limit`, fallback `number.sigen_plant_ess_max_discharging_limit` | The battery discharge limit, likewise. |
