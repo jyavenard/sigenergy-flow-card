@@ -248,11 +248,18 @@ const BATTERY_KEYS = new Set(['battery_power', 'battery_soc', 'battery_capacity'
 // Default entities and PV string entity for each `sigenergy_backend`; [homeBalance] computes HOME when its entity is missing.
 // [acCharger] matches a numbered AC charger's power entity (the number is its Modbus address, or Sigenergy Local Modbus's
 // count when added by hand); its other entities share the [prefix] and number.
+// [inverter] finds each inverter from its AC power entity ([scan]; [device], the registered device's name, for Sigenergy
+// Local Modbus) and names its other entities after the same part; [number] is its Modbus address, [plantLoss] the sum
+// of their losses.
 const BACKENDS = {
     sigenergy_local_modbus: { entities: DEFAULT_ENTITIES, pvString: (n, key) => `sensor.sigen_inverter_pv${n}_${key}`,
-        acCharger: { power: /^sensor\.sigen_ac_charger_(\d+)_charging_power$/, prefix: 'sensor.sigen_ac_charger_', state: 'system_state' } },
+        acCharger: { power: /^sensor\.sigen_ac_charger_(\d+)_charging_power$/, prefix: 'sensor.sigen_ac_charger_', state: 'system_state' },
+        inverter: { scan: /^sensor\.(sigen_inverter(?:_(\d+))?)_active_power$/, device: /^sigen_inverter(?:_(\d+))?$/, bat: 'battery_power', soc: 'battery_state_of_charge',
+            dc: part => [`${part}_dc_charger_output_power`, `${part}_dc_charger_dc_charger_output_power`] } },
     sigenergy2mqtt: { entities: SIGENERGY2MQTT_ENTITIES, homeBalance: true, pvString: (n, key) => `sensor.sigen_0_inverter_1_pv${n}_${key === 'accumulated_energy' ? 'lifetime_energy' : key}`,
-        acCharger: { power: /^sensor\.sigen_0_ac_charger_(\d+)_(?:rated_)?charging_power$/, prefix: 'sensor.sigen_0_ac_charger_', state: 'running_state' } },
+        acCharger: { power: /^sensor\.sigen_0_ac_charger_(\d+)_(?:rated_)?charging_power$/, prefix: 'sensor.sigen_0_ac_charger_', state: 'running_state' },
+        inverter: { scan: /^sensor\.(sigen_0_inverter_(\d+))_active_power$/, bat: 'charge_discharge_power', soc: 'battery_soc', loss: 'self_consumed_power',
+            dc: (part, number) => [`sigen_0_dc_charger_${number}_output_power`], plantLoss: 'sensor.sigen_0_self_consumed_power' } },
 };
 // The hundredth of a currency that electricity prices are quoted in, by the unit's currency part.
 const PRICE_CENTS = { '$': '¢', AUD: '¢', USD: '¢', NZD: '¢', CAD: '¢', SGD: '¢', HKD: '¢', EUR: 'c', '€': 'c', GBP: 'p', '£': 'p', NOK: 'øre', SEK: 'öre', DKK: 'øre' };
@@ -796,7 +803,7 @@ class SigenergyFlowCard extends HTMLElement {
             metrics: { ...METRICS_DEFAULTS, ...Object.fromEntries(Object.keys(METRICS_DEFAULTS).filter(key => metrics[key] !== undefined).map(key => [key, metrics[key]])) },
         };
         this._backend = BACKENDS[backend];
-        this._acFound = this._modulesFound = this._stems = this._defaultIds = null;
+        this._acFound = this._invFound = this._modulesFound = this._stems = this._defaultIds = null;
         this._shown = new Set(this.constructor.parts);
         // Each string is a name, which reads the backend's pattern (sensor.sigen_inverter_pv<n>_* for Sigenergy Local
         // Modbus, sensor.sigen_0_inverter_1_pv<n>_* for sigenergy2mqtt), or an object
@@ -816,9 +823,9 @@ class SigenergyFlowCard extends HTMLElement {
         const previous = this._hass;
         this._hass = hass;
         const count = hass.entities ? 0 : Object.keys(hass.states).length;
-        if (hass.entities !== previous?.entities || count !== this._stateCount) { this._stateCount = count; this._acFound = null; }
+        if (hass.entities !== previous?.entities || count !== this._stateCount) { this._stateCount = count; this._acFound = this._invFound = null; }
         if (hass.entities !== previous?.entities || hass.devices !== previous?.devices) {
-            this._modulesFound = this._acFound = this._stems = this._defaultIds = null;
+            this._modulesFound = this._acFound = this._invFound = this._stems = this._defaultIds = null;
             this._pvPatterns();
         }
         if (!this.root)
@@ -930,19 +937,19 @@ class SigenergyFlowCard extends HTMLElement {
       ${chartPanel('energy', 'Stored energy (kWh) · Today')}`),
             batteryDialog: dialog('battery', 'SigenStor', `<section class="panel"><div class="home-total"><span>Battery power</span><b id="batteryNow">—</b></div><div class="limitinfo" id="batteryLimitInfo" hidden></div>
       <div class="effrows"><div><span>State of charge</span><b id="socNow">—</b></div>
-      <div id="invIntakeRow"><span>Inverter intake</span><b id="invIntakeNow">—</b></div>
+      <div id="invIntakeRow"><span id="invIntakeLabel">Inverter intake</span><b id="invIntakeNow">—</b></div>
       <div class="from" id="invSources" hidden></div>
       <div id="invAcRow"><span id="invAcLabel">Inverter AC output</span><b id="invAcNow">—</b></div>
-      <div id="invLossRow"><span>Inverter loss</span><b id="invLossNow">—</b></div>
-      <div id="invEffRow"><span>Inverter efficiency</span><b id="invEffNow">—</b></div>
+      <div id="invLossRow"><span id="invLossLabel">Inverter loss</span><b id="invLossNow">—</b></div>
+      <div id="invEffRow"><span id="invEffLabel">Inverter efficiency</span><b id="invEffNow">—</b></div>
       <div id="sysEffRow"><span>Whole-system efficiency</span><b id="sysEffNow">—</b></div>
       <div id="tripAcRow"><span id="tripAcLabel">Battery round trip (AC)</span><b id="tripAcNow">—</b></div>
       <div id="tripRow"><span id="tripLabel">Battery round trip (DC)</span><b id="tripNow">—</b></div></div>
-      <div class="muted" id="invNote">The first inverter. Its intake (the PV strings, the battery, a car on the DC charger, or AC drawn to charge) goes to its AC output, the battery and the DC charger; the rest is its loss.</div>
+      <div class="muted" id="invNote"></div>
       <div class="muted" id="tripGap" hidden></div></section>
-      ${chartPanel('inv', 'Inverter', { legend: `<div class="legend">${dot('var(--c-solar)', 'Intake (kW)')}${dot('var(--c-home)', 'AC (kW)')}${dot('var(--c-battery)', 'Battery (kW)')}${dot('var(--c-dc)', 'EVDC (kW)', ' id="invLegendDc" hidden')}${dot('var(--c-loss)', 'Loss (kW)')}${dot('var(--c-eff)', 'Efficiency (%)')}</div>`, panel: 'invPanel' })}
+      ${chartPanel('inv', null, { legend: `<div class="legend">${dot('var(--c-solar)', 'Intake (kW)')}${dot('var(--c-home)', 'AC (kW)')}${dot('var(--c-battery)', 'Battery (kW)')}${dot('var(--c-dc)', 'EVDC (kW)', ' id="invLegendDc" hidden')}${dot('var(--c-loss)', 'Loss (kW)')}${dot('var(--c-eff)', 'Efficiency (%)')}</div>`, panel: 'invPanel' })}
       ${chartPanel('soc', 'State of charge (%) · Today')}`),
-            modulesDialog: dialog('modules', 'Battery modules', `<section class="panel" id="modulesPanel"><div class="charthead"><h3>Real time info</h3><span class="muted" id="modulesInfo"></span></div>
+            modulesDialog: dialog('modules', 'Battery modules', `<section class="panel" id="modulesPanel"><div class="charthead"><h3>Real time info</h3><div class="statnav" id="modulesPick" hidden><button id="modulesPrev" title="Previous inverter" aria-label="Previous inverter">‹</button><span id="modulesName"></span><button id="modulesNext" title="Next inverter" aria-label="Next inverter">›</button></div><span class="muted" id="modulesInfo"></span></div>
       <div class="modflow" id="modulesFlow"></div>
       <div class="modflow limits" id="modulesLimits" hidden></div>
       <div class="modules" id="modules"></div>
@@ -1167,6 +1174,13 @@ class SigenergyFlowCard extends HTMLElement {
         // A module's reading charts that reading for every module.
         this._modulePick ??= 'temp';
         onPick('modules', 'field', field => { this._modulePick = field; this._updateModules(); this._loadModuleHistory(); });
+        for (const [id, step] of [['modulesPrev', -1], ['modulesNext', 1]])
+            this._id(id)?.addEventListener('click', () => {
+                const count = this._moduleGroups(this._shownModules()).length;
+                this._modGroup = ((this._modGroup ?? 0) + step + count) % count;
+                this._updateModules();
+                this._loadModuleHistory();
+            });
         for (const stat of this.root.querySelectorAll('.stat:not(#forecastStat), #socLevel'))
             stat.addEventListener('click', e => {
                 const gap = e.target.closest('.gap');
@@ -1784,20 +1798,55 @@ class SigenergyFlowCard extends HTMLElement {
         if (pv === null || bat === null || (imp === null && exp === null)) return null;
         return Math.max(0, pv + (imp ?? 0) - (exp ?? 0) - bat * this._batterySign() - (this._acPower() ?? 0) - (this._kw('dc_charger_power') ?? 0));
     }
-    // The first inverter's readings in kW: its PV strings' DC power, the battery and the DC charger (positive while
-    // charging) and its AC power (positive while feeding the AC side). [read] gives an entity's value in kW, by default
+    // Each Sigenergy inverter, in address order, with its entities: AC power, battery power and SOC, PV power (after
+    // conversion), the power of its PV strings in pv_strings' order (null for a string given by its entities), its DC
+    // charger and loss when it has them, and its device.
+    _inverters() {
+        if (this._invFound) return this._invFound;
+        const scheme = this._backend.inverter, local = !!scheme.device, found = new Map();
+        for (const id of Object.keys(this._hass?.entities ?? this._hass?.states ?? {})) {
+            const match = scheme.scan.exec(id);
+            if (match) found.set(match[1], Number(match[2] ?? 0));
+        }
+        if (local) for (const part of Object.keys(this._localStems())) {
+            const match = scheme.device.exec(part);
+            if (match) found.set(part, Number(match[1] ?? 0));
+        }
+        const id = (part, tail) => local ? this._localId(`sensor.${part}_${tail}`) : `sensor.${part}_${tail}`;
+        return this._invFound = [...found].sort((a, b) => a[1] - b[1]).map(([part, number], i) => {
+            const ac = id(part, 'active_power'), deviceId = this._hass?.entities?.[ac]?.device_id ?? null, device = this._hass?.devices?.[deviceId];
+            const dc = scheme.dc(part, number).map(tail => local ? this._localId(`sensor.${tail}`) : `sensor.${tail}`).find(dc => this._has(dc)) ?? null;
+            return {
+                ac, dc, device: deviceId, name: device?.name_by_user || device?.name || `Inverter ${i + 1}`,
+                bat: id(part, scheme.bat), soc: id(part, scheme.soc), pv: id(part, 'pv_power'), loss: scheme.loss ? id(part, scheme.loss) : null,
+                strings: this._pv.map((pv, k) => pv.pattern ? id(part, `pv${k + 1}_power`) : null),
+            };
+        });
+    }
+    // The entities the inverter figures add up: the PV strings' power, and the AC and loss power, of every inverter
+    // unless the key is set. Without a loss entity, the loss is computed.
+    _inverterIds() {
+        const inverters = this._inverters(), many = inverters.length > 1, set = key => this.config.entities?.[key] !== undefined;
+        const strings = this._pv.flatMap((pv, i) => many && pv.pattern ? inverters.map(inverter => inverter.strings[i]).filter(id => this._has(id)) : this._pvFitted(pv) ? [pv.power] : []);
+        const ac = set('inverter_active_power') || !many ? [this._ent('inverter_active_power')] : inverters.map(inverter => inverter.ac);
+        const plant = this._backend.inverter.plantLoss;
+        const loss = set('inverter_loss_power') || !many ? [this._entIf('inverter_loss_power')].filter(Boolean)
+            : this._has(plant) ? [plant] : inverters.every(inverter => this._has(inverter.loss)) ? inverters.map(inverter => inverter.loss) : [];
+        return { strings, ac, loss, many };
+    }
+    // The inverters' readings in kW: their PV strings' DC power, the battery and the DC charger (positive while
+    // charging) and their AC power (positive while feeding the AC side). [read] gives an entity's value in kW, by default
     // its current one.
-    _inverterReadings(read = id => this._scaled(id)) {
+    _inverterReadings(read = id => this._scaled(id), ids = this._inverterIds()) {
         const value = key => { const id = this._entIf(key); return id ? read(id) : null; };
-        const fitted = this._pv.filter(pv => this._pvFitted(pv));
-        const strings = fitted.map(pv => this._has(pv.power) ? read(pv.power) : null);
+        const total = list => { const values = list.map(id => this._has(id) ? read(id) : null); return values.length && !values.includes(null) ? sumOf(values) : null; };
         const bat = this.config.battery_present ? value('battery_power') : 0;
         return {
-            pv: fitted.length && !strings.includes(null) ? sumOf(strings) : null,
+            pv: total(ids.strings),
             bat: bat === null ? null : bat * this._batterySign(),
             dc: value('dc_charger_power') ?? 0,
-            ac: value('inverter_active_power'),
-            loss: value('inverter_loss_power'),
+            ac: total(ids.ac),
+            loss: total(ids.loss),
             third: value('third_party_pv_power') ?? 0,
             imp: value('grid_import_power') ?? 0,
             exp: value('grid_export_power') ?? 0,
@@ -1828,14 +1877,14 @@ class SigenergyFlowCard extends HTMLElement {
         const points = new Map(this._series(data, ids).map((p, i) => [ids[i], p])), at = new Map(ids.map(id => [id, -1]));
         const read = id => { const i = at.get(id) ?? -1; return i < 0 ? null : points.get(id)[i].v * this._factor(id); };
         const times = [...new Set([...points.values()].flatMap(p => p.map(q => q.t)))].filter(t => t < end).sort((a, b) => a - b);
-        const buckets = [], origin = Math.floor(start / size) * size;
+        const buckets = [], origin = Math.floor(start / size) * size, set = this._inverterIds();
         times.forEach((t, k) => {
             for (const [id, p] of points) {
                 let i = at.get(id);
                 while (i + 1 < p.length && p[i + 1].t <= t) i++;
                 at.set(id, i);
             }
-            const r = this._inverterReadings(read), flows = this._inverterFlows(r);
+            const r = this._inverterReadings(read, set), flows = this._inverterFlows(r);
             if (!flows) return;
             for (let a = Math.max(t, start), b = Math.min(times[k + 1] ?? end, end); a < b;) {
                 const n = Math.floor((a - origin) / size), edge = Math.min(b, origin + (n + 1) * size), dt = edge - a;
@@ -2431,6 +2480,12 @@ class SigenergyFlowCard extends HTMLElement {
         this._text('socNow', soc === null ? '—' : `${soc.toFixed(1)}%`);
         this._text('batteryNow', this._batteryPowerText() ?? '—');
         const mean = this._invNow, percent = v => v === null ? '—' : `${(v * 100).toFixed(1)}%`;
+        const count = this._inverters().length, word = count > 1 ? "Inverters'" : 'Inverter';
+        this._text('invChartTitle', count > 1 ? 'Inverters' : 'Inverter');
+        for (const [id, name] of [['invIntakeLabel', 'intake'], ['invLossLabel', 'loss'], ['invEffLabel', 'efficiency']]) this._text(id, `${word} ${name}`);
+        this._text('invNote', count > 1
+            ? `The ${count} inverters together. Their intake (the PV strings, the batteries, a car on the DC charger, or AC drawn to charge) goes to their AC output, the batteries and the DC charger; the rest is their loss.`
+            : "The inverter's intake (the PV strings, the battery, a car on the DC charger, or AC drawn to charge) goes to its AC output, the battery and the DC charger; the rest is its loss.");
         this._id('invIntakeRow').hidden = this._id('invAcRow').hidden = this._id('invLossRow').hidden = this._id('invEffRow').hidden = this._id('invNote').hidden = !mean;
         this._id('sysEffRow').hidden = !mean || mean.sysEff === null;
         if (mean) {
@@ -2438,7 +2493,7 @@ class SigenergyFlowCard extends HTMLElement {
             const sources = [['Solar DC', mean.pv], ['battery', -mean.bat], ['car (V2X)', -mean.dc], ['AC drawn', -mean.ac]].filter(([, kw]) => kw > .005);
             this._id('invSources').hidden = !sources.length;
             this._text('invSources', sources.length ? `from ${sources.map(([name, kw]) => `${name} ${this._power(kw)}`).join(' · ')}` : '');
-            this._text('invAcLabel', mean.ac < -.005 ? 'Inverter AC drawn' : 'Inverter AC output');
+            this._text('invAcLabel', `${word} AC ${mean.ac < -.005 ? 'drawn' : 'output'}`);
             this._text('invAcNow', this._power(mean.ac));
             this._text('invLossNow', `${mean.loss < 0 ? '−' : ''}${this._power(mean.loss)}`);
             this._text('invEffNow', percent(mean.eff));
@@ -2453,7 +2508,7 @@ class SigenergyFlowCard extends HTMLElement {
         this._text('tripLabel', `Battery round trip (DC)${over}`);
         this._text('tripAcLabel', `Battery round trip (AC)${over}`);
         const notes = [trip?.missing ? `No data recorded on ${trip.missing} of ${trip.days} days: the round trips leave them out.` : '',
-            trip?.ac !== null && trip?.unrecorded ? `${trip.unrecorded} hour${trip.unrecorded === 1 ? '' : 's'} without the inverter's statistics are left out of the AC round trip.` : ''].filter(Boolean);
+            trip?.ac !== null && trip?.unrecorded ? `${trip.unrecorded} hour${trip.unrecorded === 1 ? '' : 's'} without the ${count > 1 ? "inverters'" : "inverter's"} statistics are left out of the AC round trip.` : ''].filter(Boolean);
         this._id('tripGap').hidden = !notes.length;
         this._text('tripGap', notes.length ? `⚠ ${notes.join(' ')}` : '');
     }
@@ -2491,39 +2546,55 @@ class SigenergyFlowCard extends HTMLElement {
     _shownModules() {
         return this._hass && this.config.battery_present ? this._batteryModules() : [];
     }
-    // A stack per inverter: its cap, the DC charger (with a single inverter), then a brick per module filled to its SOC,
-    // each beside its readings.
-    _buildModules(modules) {
-        const box = this._id('modules'), groups = new Map(), single = new Set(modules.map(m => m.inverter)).size === 1;
+    // The modules grouped by their inverter, in address order, each with that inverter's entities when found.
+    _moduleGroups(modules) {
+        const inverters = this._inverters(), groups = new Map();
+        modules.forEach((module, i) => {
+            if (!groups.has(module.inverter)) groups.set(module.inverter, []);
+            groups.get(module.inverter).push([i, module]);
+        });
+        return [...groups].map(([device, list]) => {
+            const n = inverters.findIndex(inverter => inverter.device && inverter.device === device), found = this._hass.devices?.[device];
+            return { device, list, inverter: inverters[n] ?? null, rank: n < 0 ? inverters.length : n, name: found?.name_by_user || found?.name || 'Inverter' };
+        }).sort((a, b) => a.rank - b.rank);
+    }
+    // The inverter shown, with its modules; with several, one at a time.
+    _moduleGroup(modules) {
+        const groups = this._moduleGroups(modules);
+        this._modGroup = Math.min(this._modGroup ?? 0, groups.length - 1);
+        return { group: groups[this._modGroup], single: groups.length === 1 };
+    }
+    // The shown inverter's AC power and DC charger: with a single stack, all the inverters' and the DC charger.
+    _moduleReadings(group, single) {
+        if (single) return { ac: this._inverterReadings().ac, dc: this._entIf('dc_charger_power') };
+        const ids = group.inverter;
+        return { ac: ids && this._has(ids.ac) ? this._scaled(ids.ac) : null, dc: ids?.dc ?? null };
+    }
+    // The inverter's stack: its cap, its DC charger, then a brick per module filled to its SOC, each beside its readings.
+    _buildModules(group, single) {
+        const box = this._id('modules'), rows = [], { dc } = this._moduleReadings(group, single);
         const el = (tag, className, text) => Object.assign(document.createElement(tag), { className }, text === undefined ? {} : { textContent: text });
-        for (const [i, module] of modules.entries()) groups.set(module.inverter, [...(groups.get(module.inverter) ?? []), [i, module]]);
-        box.replaceChildren();
-        for (const [inverter, list] of groups) {
-            const rows = [], row = (brick, className) => {
-                const line = el('div', `mrow ${className}`), values = el('div', 'mvals');
-                line.append(el('div', `brick ${brick}`), values);
-                rows.push(line);
-                return values;
-            };
-            const device = this._hass.devices?.[inverter];
-            const cap = row('inv', 'cap');
-            cap.append(el('span', 'mname', single ? 'Inverter' : device?.name_by_user || device?.name || 'Inverter'));
-            if (single) cap.append(Object.assign(el('b', 'mplain', '—'), { id: 'modInv' }));
-            if (single && this._has(this._ent('dc_charger_power'))) row('dc', 'dc').append(el('span', 'mname', 'DC charger'), Object.assign(el('b', 'mplain', '—'), { id: 'modDc' }));
-            for (const [i, module] of list) {
-                const values = row('bat', 'mod'), brick = values.previousElementSibling, track = el('span', '');
-                track.append(Object.assign(el('i', ''), { id: `mod${i}Fill` }));
-                brick.append(track);
-                values.append(el('span', 'mname', module.label), ...Object.keys(MODULE_FIELDS).map(field => {
-                    const { name, still } = MODULE_FIELDS[field], cell = Object.assign(el(still ? 'span' : 'button', still ? 'mval still' : 'mval', '—'), { id: `mod${i}_${field}`, title: name });
-                    if (!still) cell.dataset.field = field;
-                    return cell;
-                }));
-            }
-            rows[0].classList.add('first');
-            rows.at(-1).classList.add('last');
-            box.append(...rows);
+        const row = (brick, className) => {
+            const line = el('div', `mrow ${className}`), values = el('div', 'mvals');
+            line.append(el('div', `brick ${brick}`), values);
+            rows.push(line);
+            return values;
+        };
+        row('inv', 'cap').append(el('span', 'mname', single && this._inverters().length > 1 ? 'Inverters' : 'Inverter'), Object.assign(el('b', 'mplain', '—'), { id: 'modInv' }));
+        if (dc) row('dc', 'dc').append(el('span', 'mname', 'DC charger'), Object.assign(el('b', 'mplain', '—'), { id: 'modDc' }));
+        for (const [i, module] of group.list) {
+            const values = row('bat', 'mod'), brick = values.previousElementSibling, track = el('span', '');
+            track.append(Object.assign(el('i', ''), { id: `mod${i}Fill` }));
+            brick.append(track);
+            values.append(el('span', 'mname', module.label), ...Object.keys(MODULE_FIELDS).map(field => {
+                const { name, still } = MODULE_FIELDS[field], cell = Object.assign(el(still ? 'span' : 'button', still ? 'mval still' : 'mval', '—'), { id: `mod${i}_${field}`, title: name });
+                if (!still) cell.dataset.field = field;
+                return cell;
+            }));
         }
+        rows[0].classList.add('first');
+        rows.at(-1).classList.add('last');
+        box.replaceChildren(...rows);
     }
     // The limits in force (kW, null when cleared): the stored battery and PV limits while power_limits_switch (Modbus
     // V2.10) or Remote EMS is on, and the grid limits always.
@@ -2568,23 +2639,30 @@ class SigenergyFlowCard extends HTMLElement {
         showSvg(this._id('modulesHit'), modules.length);
         if (!this._id('modulesDialog')?.open) return;
         if (!modules.length) return this._id('modulesDialog').close();
-        const key = `${modules.map(m => `${m.device}:${m.label}:${m.inverter}`).join()}:${this._has(this._ent('dc_charger_power'))}`;
+        const { group, single } = this._moduleGroup(modules), { ac, dc } = this._moduleReadings(group, single);
+        const key = `${this._modGroup}:${modules.map(m => `${m.device}:${m.label}:${m.inverter}`).join()}:${dc}:${this._inverters().length}`;
         if (key !== this._modulesKey) {
             this._modulesKey = key;
-            this._buildModules(modules);
+            this._buildModules(group, single);
         }
-        if (this._id('modInv')) this._text('modInv', this._power(this._kw('inverter_active_power')));
-        const grid = this._offGrid() ? null : netGrid(this._kw('grid_import_power'), this._kw('grid_export_power')), bat = this._batteryPowerText();
-        // Each reading stays on one line; the line wraps between them.
-        this._text('modulesFlow', [['Solar', this._kw('pv_power') === null ? null : this._power(this._kw('pv_power'))], ['Battery', bat],
-            ['Grid', grid === null ? null : `${this._power(grid)} ${flowWord(grid, 'importing', 'exporting', 'idle')}`]]
-            .filter(([, text]) => text).map(([name, text]) => `${name} ${text}`.replace(/ /g, '\u00A0')).join(' · '));
+        this._id('modulesPick').hidden = single;
+        this._text('modulesName', group.name);
+        this._text('modInv', ac === null ? '—' : this._power(ac));
+        const power = (kw, words) => kw === null ? null : `${this._power(kw)} ${flowWord(kw, ...words)}`;
+        const own = single ? null : group.inverter, read = id => own && this._has(id) ? this._scaled(id) : null;
+        const soc = own && this._num(own.soc), grid = this._offGrid() ? null : netGrid(this._kw('grid_import_power'), this._kw('grid_export_power'));
+        // The plant's flows, or the shown inverter's; each reading stays on one line, and the line wraps between them.
+        const flow = single
+            ? [['Solar', this._kw('pv_power') === null ? null : this._power(this._kw('pv_power'))], ['Battery', this._batteryPowerText()], ['Grid', power(grid, ['importing', 'exporting', 'idle'])]]
+            : [['Solar', read(own?.pv) === null ? null : this._power(read(own.pv))], ['Battery', power(read(own?.bat), ['charging', 'discharging', 'idle'])],
+                ['SOC', soc === null || soc === undefined ? null : `${soc.toFixed(1)}%`]];
+        this._text('modulesFlow', flow.filter(([, text]) => text).map(([name, text]) => `${name} ${text}`.replace(/ /g, '\u00A0')).join(' · '));
         const limits = this._limitTexts(['charge', 'discharge', 'pv'], this._limits());
         this._id('modulesLimits').hidden = !limits.length;
         this._text('modulesLimits', limits.length ? `In force: ${limits.join(' · ')}` : '');
-        if (this._id('modDc')) this._text('modDc', this._power(this._kw('dc_charger_power')));
+        if (this._id('modDc')) this._text('modDc', this._power(this._scaled(dc)));
         const caps = new Set(), models = new Set();
-        modules.forEach((module, i) => {
+        for (const [i, module] of group.list) {
             const { ids } = module, soc = this._num(ids.soc), temp = this._num(ids.temp), volts = this._num(ids.volts);
             const discharged = this._scaled(ids.discharged), cap = this._scaled(ids.capacity), voltUnit = this._unit(ids.volts) ?? 'V';
             caps.add(cap);
@@ -2602,14 +2680,15 @@ class SigenergyFlowCard extends HTMLElement {
                 if (MODULE_FIELDS[field].still) this._setText(cell, text ?? '—');
                 else this._pickCell(cell, text ?? '—', this._has(ids[field]), field === this._modulePick);
             }
-        });
+        }
         const cap = caps.size === 1 ? [...caps][0] : null, model = models.size === 1 ? [...models][0] : null;
-        this._text('modulesInfo', [model, cap ? `${modules.length} × ${cap.toFixed(2)} kWh` : ''].filter(Boolean).join(' · '));
+        this._text('modulesInfo', [model, cap ? `${group.list.length} × ${cap.toFixed(2)} kWh` : ''].filter(Boolean).join(' · '));
     }
     // The chosen reading of every module over the last 24 hours.
     async _loadModuleHistory() {
-        const modules = this._shownModules();
-        if (!this._id('modulesChart') || !modules.length) return;
+        const shown = this._shownModules();
+        if (!this._id('modulesChart') || !shown.length) return;
+        const modules = this._moduleGroup(shown).group.list.map(([, module]) => module);
         const charted = field => modules.map((m, i) => ({ ...m, color: PV_COLORS[i % PV_COLORS.length] })).filter(m => this._has(m.ids[field]));
         if (!this._repick('_modulePick', Object.keys(MODULE_FIELDS).filter(field => !MODULE_FIELDS[field].still), field => charted(field).length, () => this._updateModules())) return;
         const field = this._modulePick, spec = MODULE_FIELDS[field], list = charted(field), ids = list.map(m => m.ids[field]);
@@ -2628,8 +2707,8 @@ class SigenergyFlowCard extends HTMLElement {
         if (!this._hass) return;
         const minutes = Math.max(1, this.config.metrics.average), size = minutes * 60e3;
         const batId = this.config.battery_present ? this._entIf('battery_power') : null;
-        const keys = ['battery_power', 'dc_charger_power', 'inverter_active_power', 'inverter_loss_power', 'third_party_pv_power', 'grid_import_power', 'grid_export_power'];
-        const ids = [...new Set([...this._pv.map(pv => pv.power), ...keys.map(key => this._ent(key))].filter(id => this._has(id)))];
+        const keys = ['battery_power', 'dc_charger_power', 'third_party_pv_power', 'grid_import_power', 'grid_export_power'], set = this._inverterIds();
+        const ids = [...new Set([...set.strings, ...set.ac, ...set.loss, ...keys.map(key => this._ent(key))].filter(id => this._has(id)))];
         if (!ids.length) return this._chartMissing('invChart', 'No inverter entities found');
         await this._dialogChart('invChart', 'No recorded inverter history', ids, (recorded, { data, start, end }) => {
             const buckets = this._inverterBuckets(data, ids, start, end, size);
@@ -2661,7 +2740,7 @@ class SigenergyFlowCard extends HTMLElement {
             ];
             return series;
         }, undefined, { hours: 24, signed: true, window: end => ({ end, period: size }),
-            text: series => series.at(-1).points.length ? `Last 24 hours · ${minutes}-minute means` : 'Last 24 hours · no loss: the inverter AC power or PV strings are missing' });
+            text: series => series.at(-1).points.length ? `Last 24 hours · ${minutes}-minute means` : `Last 24 hours · no loss: the ${this._inverters().length > 1 ? "inverters'" : 'inverter'} AC power or PV strings are missing` });
     }
     // The battery's round trip over the last 30 days, corrected for the energy it gained (from the SOC's first and last
     // hourly means). DC: what it discharged over what it charged, from its lifetime counters. AC: what its discharge
@@ -2673,9 +2752,8 @@ class SigenergyFlowCard extends HTMLElement {
         this._roundTrip = null;
         if (!this._hass || !this.config.battery_present || !this._has(chargeId) || !this._has(dischargeId) || !cap || !this._socEntity) return this._updateBatteryDialog();
         const end = zoneMidnight(Date.now(), this._zone), start = zoneMidnight(end.getTime() - 29.5 * 86400e3, this._zone);
-        const strings = this._pv.filter(pv => this._pvFitted(pv)).map(pv => pv.power), acId = this._ent('inverter_active_power');
-        const dcId = this._entIf('dc_charger_power');
-        const flowIds = strings.every(id => this._has(id)) && strings.length && this._has(acId) ? [...strings, acId, ...(dcId ? [dcId] : [])] : [];
+        const { strings, ac: acIds } = this._inverterIds(), dcId = this._entIf('dc_charger_power');
+        const flowIds = strings.length && [...strings, ...acIds].every(id => this._has(id)) ? [...strings, ...acIds, ...(dcId ? [dcId] : [])] : [];
         try {
             const [days, socHours, counterHours, flowHours] = await Promise.all([
                 this._statistics([chargeId, dischargeId], start, end, 'day'),
@@ -2698,12 +2776,13 @@ class SigenergyFlowCard extends HTMLElement {
             // what each hour's discharge delivered (the discharge less its share).
             const energy = id => new Map((counterHours[id] ?? []).map(row => [row.start, (row.change ?? 0) * this._factor(id)]));
             const mean = id => new Map((flowHours[id] ?? []).filter(row => row.mean !== null && row.mean !== undefined).map(row => [row.start, row.mean * this._factor(id)]));
-            const charge = energy(chargeId), discharge = energy(dischargeId), pv = strings.map(mean), ac = mean(acId), vehicle = dcId ? mean(dcId) : new Map();
+            const charge = energy(chargeId), discharge = energy(dischargeId), pv = strings.map(mean), acs = acIds.map(mean), vehicle = dcId ? mean(dcId) : new Map();
             let used = 0, returned = 0, stored = 0, drawn = 0, unrecorded = 0;
             for (const t of new Set([...charge.keys(), ...discharge.keys()])) {
-                const c = charge.get(t) ?? 0, d = discharge.get(t) ?? 0, a = ac.get(t), sun = pv.map(m => m.get(t));
+                const c = charge.get(t) ?? 0, d = discharge.get(t) ?? 0, each = acs.map(m => m.get(t)), sun = pv.map(m => m.get(t));
                 if (t < first || (c <= 0 && d <= 0)) continue;
-                if (a === undefined || sun.includes(undefined)) { unrecorded++; continue; }
+                if (each.includes(undefined) || sun.includes(undefined)) { unrecorded++; continue; }
+                const a = sumOf(each);
                 const v = vehicle.get(t) ?? 0;
                 const intake = sun.reduce((x, y) => x + y, 0) + d + Math.max(0, -a) + Math.max(0, -v), delivered = Math.max(0, a) + c + Math.max(0, v);
                 if (intake <= 0 || delivered <= 0) continue;

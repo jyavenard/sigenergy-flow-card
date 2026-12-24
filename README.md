@@ -908,13 +908,15 @@ Days without statistics are left out and marked ⚠. For the AC figure, so are h
 - With sigenergy2mqtt, the card uses its **Self-Consumed Power** sensor, which gives the loss.
 - With Sigenergy ESS, the card computes the loss from `sensor.sigen_inverter_active_power` and the PV string power entities.
 
-**Several inverters:** by default, only the first inverter is covered, as its strings are the ones the card lists. To cover them all:
+**Several inverters:** the figures cover all of them together, and the labels say **Inverters**:
 
-1. Set `inverter_active_power` to the plant's active power: `sensor.sigen_plant_plant_active_power` (`sensor.sigen_plant_active_power` on Sigenergy ESS 2.0 installs), or sigenergy2mqtt's `sensor.sigen_0_plant_active_power` (disabled by default).
-2. List every inverter's strings in `pv_strings`, with their `power` entities.
-3. With sigenergy2mqtt, also set `inverter_loss_power` to `sensor.sigen_0_self_consumed_power`.
+- The intake adds up every inverter's strings. Each name in `pv_strings` reads that string on every inverter, e.g. `PV1` reads `sensor.sigen_inverter_pv1_power` and `sensor.sigen_inverter_2_pv1_power`. A string given by its entities counts once.
+- The AC output adds up every inverter's active power.
+- With sigenergy2mqtt, the loss is `sensor.sigen_0_self_consumed_power`, the sum of the inverters' losses. Without it, the card adds up each inverter's.
+- `battery_power` already covers every battery.
+- A set `inverter_active_power` or `inverter_loss_power` replaces the sum.
 
-`battery_power` already covers every battery.
+The card finds each inverter from its active power entity: `sensor.sigen_inverter_active_power`, `sensor.sigen_inverter_<n>_active_power` (Sigenergy ESS) or `sensor.sigen_0_inverter_<n>_active_power` (sigenergy2mqtt).
 
 ## Energy statistics
 
@@ -1051,9 +1053,16 @@ mySigen knows each battery module. Two integrations bring those readings into Ho
 - the [Sigenergy ESS – mySigen cloud](https://github.com/TypQxQ/Sigenergy-Local-Modbus-mySigen) add-on, for Sigenergy ESS;
 - [sigenergy2mqtt](https://github.com/seud0nym/sigenergy2mqtt), with its Cloud access set up.
 
-With either one, tap the SigenStor in the photo. The dialog shows the stack: the inverter, the DC charger, then each module filled to its charge level. Without them, the photo isn't clickable.
+With either one, tap the SigenStor in the photo. The dialog shows the stack: the inverter and its AC power, the DC charger, then each module filled to its charge level. Without them, the photo isn't clickable.
 
 Above the stack, a line shows the solar, battery and grid power.
+
+**Several inverters:** the dialog shows one inverter at a time. Pick it with **‹** and **›** beside **Real time info**.
+
+- The stack has that inverter's modules and DC charger.
+- The line above it shows that inverter's solar (after conversion), battery power and state of charge.
+- The chart covers its modules.
+- This needs the add-on: it places each module under its inverter. sigenergy2mqtt's cloud modules all sit under the cloud device, so they show as one stack.
 
 Below it, a second line shows the battery and PV limits in force, e.g. **In force: Charge limit 5.00 kW · Discharge limit 500 W**.
 
@@ -1189,8 +1198,8 @@ Units:
 | `third_party_pv_power` | `sensor.sigen_plant_third_party_pv_power` | PV Strings **Third-party PV** row and chart line |
 | `third_party_pv_daily_energy` | `sensor.sigen_plant_daily_third_party_inverter_energy` | PV Strings **Third-party PV** row (Today). Added to a Sigenergy-only `daily_pv_energy` default. |
 | `third_party_pv_lifetime_energy` | `sensor.sigen_plant_total_generation_of_third_party_inverter` | PV Strings **Third-party PV** row (Lifetime). Added to a Sigenergy-only `stat_pv` default. |
-| `inverter_active_power` | `sensor.sigen_inverter_active_power` | The first inverter's AC power, for its loss and efficiency (see [Inverter efficiency](#inverter-efficiency)) |
-| `inverter_loss_power` | none (computed) | The first inverter's loss, when an entity gives it. Otherwise the card computes it. |
+| `inverter_active_power` | `sensor.sigen_inverter_active_power` | The inverter's AC power, for its loss and efficiency (see [Inverter efficiency](#inverter-efficiency)). With several inverters, the card adds up each one's unless this is set. |
+| `inverter_loss_power` | none (computed) | The inverter's loss, when an entity gives it. Otherwise the card computes it. |
 | `daily_pv_energy` | `sensor.sigen_plant_daily_pv_energy`, fallback `sensor.sigen_inverter_daily_pv_energy` (the Sigenergy PV, plus `third_party_pv_daily_energy`) | Solar produced tile, PV Strings **Total** (Today). All PV, the third-party inverter's included. |
 | `daily_grid_import_energy` | `sensor.sigen_plant_daily_grid_import_energy` | Grid imported tile |
 | `daily_grid_export_energy` | `sensor.sigen_plant_daily_grid_export_energy` | Grid exported tile |
