@@ -748,6 +748,8 @@ class SigenergyFlowCard extends HTMLElement {
             if (!(key in DEFAULT_ENTITIES)) throw new Error(`Unknown entities key "${key}". Valid keys: ${Object.keys(DEFAULT_ENTITIES).join(', ')}`);
             if (value !== false && value !== null && (typeof value !== 'string' || !value.includes('.'))) throw new Error(`entities.${key} must be an entity ID or false`);
         }
+        const stray = Object.keys(config).find(key => key in DEFAULT_ENTITIES);
+        if (stray) throw new Error(`${stray} goes under entities:, e.g. entities: { ${stray}: ${JSON.stringify(config[stray])} }`);
         const tap = config.tap_action;
         if (tap !== undefined && tap !== null && (typeof tap !== 'object' || Array.isArray(tap) || typeof tap.action !== 'string')) throw new Error('tap_action must be a Home Assistant action, e.g. { action: navigate, navigation_path: /energy }');
         oneOf('battery_remaining_target', ['auto', 'backup_soc', 'discharge_cut_off_soc']);

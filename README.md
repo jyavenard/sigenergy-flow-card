@@ -1144,6 +1144,8 @@ You can replace every entity the card reads under `entities:`. For each key:
 - **Set to an entity ID:** the card uses that entity, with no fallback.
 - **Set to `false`:** the item is hidden. Its tile, line or charger disappears.
 
+These keys go under `entities:`. At the root of the card's configuration, the card shows an error that names the key.
+
 Units:
 
 - Power can be in W, kW or MW, and energy in Wh, kWh or MWh. The card converts them to kW and kWh from each entity's unit.
