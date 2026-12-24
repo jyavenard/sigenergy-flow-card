@@ -1347,7 +1347,7 @@ While the entity is unknown or unavailable, or its state isn't a car's name, the
 
 To make another car:
 
-1. Run `python3 tools/make-car.py --write-sources DIR`. It writes `car-source-day.png` and `car-source-night.png` into `DIR`: the card's photos without the charger.
+1. Set up Python for the image tools once (see [Python for the image tools](#python-for-the-image-tools)). Then run `python3 tools/make-car.py --write-sources DIR`. It writes `car-source-day.png` and `car-source-night.png` into `DIR`: the card's photos without the charger.
 2. Ask an image generator (ChatGPT and Gemini work) to edit them, with the request in [`cars/PROMPT.md`](cars/PROMPT.md). Attach a photo of the real car as a reference. The request asks it to:
    - replace the car in the garage with your model and colour;
    - park it in the same place, at the same size and angle;
@@ -1381,7 +1381,7 @@ The images:
 - It adds a short band above and below for the readings.
 - It scales each charger to the wall position.
 
-After changing any image, regenerate the embedded copy. It needs [Pillow](https://python-pillow.org) 11.3 or later, for AVIF, and [NumPy](https://numpy.org). If a new photo is framed differently, update its entry in `REGISTRATION` first.
+After changing any image, regenerate the embedded copy. If a new photo is framed differently, update its entry in `REGISTRATION` first.
 
 ```sh
 python3 tools/embed-artwork.py
@@ -1392,6 +1392,37 @@ The weather photos are made from the renders in `images/weather/`: `<condition>.
 ```sh
 python3 tools/make-weather.py [condition ...]
 ```
+
+### Python for the image tools
+
+The tools in `tools/` that make images need Python 3.9 or later and two packages:
+
+- [Pillow](https://python-pillow.org) 11.3 or later, for AVIF;
+- [NumPy](https://numpy.org).
+
+`tools/requirements.txt` lists them. Install them in a virtual environment, so your system's Python is left alone. From the repository's folder, once:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r tools/requirements.txt
+```
+
+On Windows:
+
+```bat
+py -m venv .venv
+.venv\Scripts\pip install -r tools\requirements.txt
+```
+
+Then activate it in each new terminal before running a tool:
+
+```sh
+source .venv/bin/activate
+```
+
+On Windows, run `.venv\Scripts\activate` instead. While it is active, `python3` (`python` on Windows) uses these packages, so the commands above work as written. `deactivate` leaves it.
+
+An error such as `No module named 'numpy'` means the environment isn't active.
 
 ## Utilities
 
