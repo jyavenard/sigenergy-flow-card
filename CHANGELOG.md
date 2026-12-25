@@ -2,6 +2,29 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v87
+
+- The card finds Sigenergy ESS entities whatever language Home Assistant built their IDs in ([#44](https://github.com/jyavenard/sigenergy-flow-card/issues/44)).
+  - With many server languages (German, French, Spanish, Dutch, Swedish and others), Home Assistant names new entity IDs in that language, e.g. `sensor.sigen_plant_pv_leistung`. The card found nothing.
+  - It now finds each entity by its device and translation key. That needs Sigenergy ESS 2.0 or later.
+  - Entity IDs you renamed are found too.
+  - So are a second inverter and a second AC charger whose IDs no longer contain their device's name.
+- While a generator on the Sigen Gateway runs, GRID shows **GENERATOR**, its power and "Running", as Sigenergy's app does ([#43](https://github.com/jyavenard/sigenergy-flow-card/issues/43)). This support is preliminary.
+  - It shows while `grid_status` reports the generator: Sigenergy ESS 2.1.1's On Generator, or sigenergy2mqtt's "Unknown Status: 3".
+  - It also shows while `generator_power` reads above 25 W, or while the generator's lifetime energy rises.
+  - No integration reads the generator's power. The card shows what the home, the battery and the chargers take beyond the solar and the grid. `generator_power` sets an entity instead.
+  - New `entities:` keys: `generator_power` and `stat_generator`.
+  - The Energy statistics don't show the generator yet.
+- With several inverters, the SigenStor dialog adds them all up ([#41](https://github.com/jyavenard/sigenergy-flow-card/issues/41)).
+  - It read the first inverter's PV strings and AC power, but the whole plant's battery. Its intake, loss and efficiency mixed one inverter with every battery.
+  - The intake adds up every inverter's PV strings, and the AC output their active power.
+  - The live figures, the chart, the AC round trip and the scene's efficiency use the totals. The labels read "Inverters'".
+  - A set `inverter_active_power` or `inverter_loss_power` still replaces the sum.
+  - The battery modules dialog shows one inverter at a time. ‹ and › beside Real time info pick it.
+- An `entities:` key at the root of the configuration, e.g. `inverter_active_power`, shows an error saying it goes under `entities:`. The card used to ignore it and read the default entity.
+- New cars: a BYD Atto 1 in Arctic Blue, a Hyundai Kona Electric in Red ([#42](https://github.com/jyavenard/sigenergy-flow-card/issues/42)) and a Leapmotor B10 in Starry Night Blue. Cars load from GitHub, so they already show with v86.
+- `tools/requirements.txt` lists what the image tools need: Pillow with AVIF, and NumPy. The README explains how to install them.
+
 ## v86
 
 - The Power and Energy metrics chart takes a height ([#37](https://github.com/jyavenard/sigenergy-flow-card/issues/37)).
