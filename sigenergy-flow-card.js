@@ -267,6 +267,59 @@ const BACKENDS = {
         inverter: { scan: /^sensor\.(sigen_0_inverter_(\d+))_active_power$/, bat: 'charge_discharge_power', soc: 'battery_soc', loss: 'self_consumed_power',
             dc: (part, number) => [`sigen_0_dc_charger_${number}_output_power`], plantLoss: 'sensor.sigen_0_self_consumed_power' } },
 };
+// The kind of a Sigenergy Local Modbus device, from its registered name (e.g. sigen_inverter_2_pv1: a PV string).
+const LOCAL_KINDS = [[/_dc_charger$/, 'dc_charger'], [/_pv\d+$/, 'pv'], [/ac_charger(?:_\d+)?$/, 'ac_charger'],
+    [/inverter(?:_\d+)?$/, 'inverter'], [/plant(?:_\d+)?$/, 'plant']];
+// Sigenergy Local Modbus's translation key for each English entity ID tail, by device kind. Home Assistant can build
+// new entity IDs in its server's language (e.g. sensor.sigen_plant_pv_leistung in German), so the card finds its
+// defaults by device and translation key (see _localKeys).
+const LOCAL_KEYS = {
+    plant: {
+        pv_power: 'plant_photovoltaic_power', sigen_pv_power: 'plant_sigen_photovoltaic_power',
+        third_party_pv_power: 'plant_third_party_photovoltaic_power', consumed_power: 'plant_consumed_power',
+        battery_power: 'plant_ess_power', battery_state_of_charge: 'plant_ess_soc', rated_energy_capacity: 'plant_ess_rated_energy_capacity',
+        charge_cut_off_soc: 'plant_ess_charge_cut_off_soc', discharge_cut_off_soc: 'plant_ess_discharge_cut_off_soc',
+        ess_charge_cut_off_state_of_charge: 'plant_charge_cut_off_soc', ess_discharge_cut_off_state_of_charge: 'plant_discharge_cut_off_soc',
+        ess_backup_state_of_charge: 'plant_backup_soc', grid_connection_status: 'plant_on_off_grid_status',
+        grid_import_power: 'plant_grid_import_power', grid_export_power: 'plant_grid_export_power',
+        ess_maximum_charging_power_limit: 'plant_ess_max_charging_limit', ess_maximum_discharging_power_limit: 'plant_ess_max_discharging_limit',
+        pv_maximum_power_limit: 'plant_pv_max_power_limit', grid_export_power_limit: 'plant_grid_point_maximum_export_limitation',
+        grid_import_power_limit: 'plant_grid_maximum_import_limitation',
+        apply_ess_and_pv_limits_in_all_ems_modes: 'plant_remote_ems_power_limit_global_enable',
+        remote_ems_controlled_by_home_assistant: 'plant_remote_ems_enable',
+        independent_phase_power_control: 'plant_independent_phase_power_control_enable',
+        daily_pv_energy: 'plant_daily_pv_energy', daily_third_party_inverter_energy: 'plant_daily_third_party_inverter_energy_from_lifetime',
+        daily_grid_import_energy: 'plant_daily_grid_import_energy', daily_grid_export_energy: 'plant_daily_grid_export_energy',
+        daily_battery_charge_energy: 'plant_daily_battery_charge_energy', daily_battery_discharge_energy: 'plant_daily_battery_discharge_energy',
+        total_pv_generation: 'plant_accumulated_pv_energy', total_generation_of_self_pv: 'plant_total_generation_of_self_pv',
+        total_generation_of_third_party_inverter: 'plant_total_generation_of_third_party_inverter',
+        total_charged_energy_of_the_ess: 'plant_accumulated_battery_charge_energy',
+        total_discharged_energy_of_the_ess: 'plant_accumulated_battery_discharge_energy',
+        total_imported_energy: 'plant_accumulated_grid_import_energy', total_exported_energy: 'plant_accumulated_grid_export_energy',
+        total_charged_energy_of_the_evac: 'plant_total_charged_energy_of_the_evac',
+        total_charged_energy_of_the_evdc: 'plant_total_charged_energy_of_the_evdc',
+        total_discharged_energy_of_the_evdc: 'plant_total_discharged_energy_of_the_evdc',
+        total_energy_output_of_oil_fueled_generator: 'plant_total_energy_output_of_oil_fueled_generator',
+        ...Object.fromEntries(GRID_PHASES.flatMap(phase => ['voltage', 'current', 'active_power']
+            .map(kind => [`grid_phase_${phase}_${kind}`, `plant_grid_sensor_phase_${phase}_${kind}`]))),
+    },
+    inverter: {
+        active_power: 'inverter_active_power', pv_power: 'inverter_pv_power', battery_power: 'inverter_ess_charge_discharge_power',
+        battery_state_of_charge: 'inverter_ess_battery_soc', power_factor: 'inverter_power_factor',
+        daily_pv_energy: 'inverter_daily_pv_energy', total_pv_energy: 'inverter_accumulated_pv_energy',
+        daily_charge_energy: 'inverter_ess_daily_charge_energy', daily_discharge_energy: 'inverter_ess_daily_discharge_energy',
+        ...Object.fromEntries(GRID_PHASES.flatMap(phase => ['voltage', 'current']
+            .map(kind => [`phase_${phase}_${kind}`, `inverter_phase_${phase}_${kind}`]))),
+    },
+    dc_charger: {
+        output_power: 'dc_charger_output_power', running_state: 'dc_charger_running_state', vehicle_soc: 'dc_charger_vehicle_soc',
+        maximum_charging_power_limit: 'dc_charger_max_charging_power_limit',
+        total_charging_energy: 'dc_charger_total_charging_capacity', total_discharging_energy: 'dc_charger_total_discharging_capacity',
+    },
+    ac_charger: { charging_power: 'ac_charger_charging_power', system_state: 'ac_charger_system_state', total_energy_consumed: 'ac_charger_total_energy_consumed' },
+    pv: { voltage: 'voltage', current: 'current', power: 'power', daily_energy: 'pv_string_daily_energy', accumulated_energy: 'pv_string_accumulated_energy' },
+};
+const slugify = text => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 // The hundredth of a currency that electricity prices are quoted in, by the unit's currency part.
 const PRICE_CENTS = { '$': '¢', AUD: '¢', USD: '¢', NZD: '¢', CAD: '¢', SGD: '¢', HKD: '¢', EUR: 'c', '€': 'c', GBP: 'p', '£': 'p', NOK: 'øre', SEK: 'öre', DKK: 'øre' };
 const AC_CHARGER_1 = new Set(['ac_charger_power', 'ac_charger_state', 'ac_charger_total_energy']);
@@ -811,7 +864,7 @@ class SigenergyFlowCard extends HTMLElement {
             metrics: { ...METRICS_DEFAULTS, ...Object.fromEntries(Object.keys(METRICS_DEFAULTS).filter(key => metrics[key] !== undefined).map(key => [key, metrics[key]])) },
         };
         this._backend = BACKENDS[backend];
-        this._acFound = this._invFound = this._modulesFound = this._stems = this._defaultIds = null;
+        this._acFound = this._invFound = this._modulesFound = this._stems = this._keyed = this._keyedClash = this._defaultIds = null;
         this._shown = new Set(this.constructor.parts);
         // Each string is a name, which reads the backend's pattern (sensor.sigen_inverter_pv<n>_* for Sigenergy Local
         // Modbus, sensor.sigen_0_inverter_1_pv<n>_* for sigenergy2mqtt), or an object
@@ -832,8 +885,10 @@ class SigenergyFlowCard extends HTMLElement {
         this._hass = hass;
         const count = hass.entities ? 0 : Object.keys(hass.states).length;
         if (hass.entities !== previous?.entities || count !== this._stateCount) { this._stateCount = count; this._acFound = this._invFound = null; }
-        if (hass.entities !== previous?.entities || hass.devices !== previous?.devices) {
-            this._modulesFound = this._acFound = this._invFound = this._stems = this._defaultIds = null;
+        // An entity that shares its translation key with another can be chosen differently once one comes or goes.
+        const reload = !!this._keyedClash && this._liveSet(this._keyedClash.ids) !== this._keyedClash.live;
+        if (hass.entities !== previous?.entities || hass.devices !== previous?.devices || reload) {
+            this._modulesFound = this._acFound = this._invFound = this._stems = this._keyed = this._keyedClash = this._defaultIds = null;
             this._pvPatterns();
         }
         if (!this.root)
@@ -851,7 +906,7 @@ class SigenergyFlowCard extends HTMLElement {
             if (this._shown.has('tiles') || this._shown.has('metrics')) this._loadForecast();
             if (this._shown.has('tiles')) this._loadForecastWeek();
             this._loadView();
-        }
+        } else if (reload) this._loadView(true);
     }
     getCardSize() {
         const taller = this.constructor.parts.includes('metrics') ? Math.round((this.config.metrics.chart_height - 170) / 50) : 0;
@@ -1608,13 +1663,12 @@ class SigenergyFlowCard extends HTMLElement {
         if (this._stems) return this._stems;
         const stems = {}, found = new Set();
         if (!this._hass?.entities || this._backend !== BACKENDS.sigenergy_local_modbus) return stems;
-        const slug = text => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
         for (const entry of Object.values(this._hass.entities)) {
             const device = entry.platform === 'sigen' && !found.has(entry.device_id) && this._hass.devices?.[entry.device_id];
             if (!device?.name) continue;
             // A renamed device keeps its own name in the entity IDs it had before.
-            const object = `_${entry.entity_id.slice(entry.entity_id.indexOf('.') + 1)}`, part = slug(device.name);
-            const shown = [device.name_by_user && slug(device.name_by_user), part].find(name => name && object.includes(`_${name}_`));
+            const object = `_${entry.entity_id.slice(entry.entity_id.indexOf('.') + 1)}`, part = slugify(device.name);
+            const shown = [device.name_by_user && slugify(device.name_by_user), part].find(name => name && object.includes(`_${name}_`));
             if (!shown) continue;
             found.add(entry.device_id);
             const stem = object.slice(1, object.indexOf(`_${shown}_`) + shown.length + 1);
@@ -1622,9 +1676,43 @@ class SigenergyFlowCard extends HTMLElement {
         }
         return this._stems = stems;
     }
+    // Each Sigenergy Local Modbus entity by its device's registered name and its domain and translation key, e.g.
+    // keyed.sigen_plant['sensor.plant_photovoltaic_power']. When several entities claim the same, the one that isn't a
+    // restored orphan (the first while all are, null while several aren't); [_keyedClash] keeps them.
+    _localKeys() {
+        if (this._keyed) return this._keyed;
+        const keyed = {}, clash = [];
+        this._keyedClash = null;
+        if (!this._hass?.entities || this._backend !== BACKENDS.sigenergy_local_modbus) return keyed;
+        for (const entry of Object.values(this._hass.entities)) {
+            const device = entry.platform === 'sigen' && entry.translation_key && this._hass.devices?.[entry.device_id];
+            if (!device?.name) continue;
+            const entities = keyed[slugify(device.name)] ??= {}, key = `${entry.entity_id.slice(0, entry.entity_id.indexOf('.'))}.${entry.translation_key}`;
+            (entities[key] ??= []).push(entry.entity_id);
+        }
+        for (const entities of Object.values(keyed)) for (const [key, ids] of Object.entries(entities)) {
+            if (ids.length > 1) clash.push(...ids);
+            const live = ids.length > 1 ? ids.filter(id => this._live(id)) : ids;
+            entities[key] = live.length === 1 ? live[0] : live.length ? null : ids[0];
+        }
+        this._keyedClash = clash.length ? { ids: clash, live: this._liveSet(clash) } : null;
+        return this._keyed = keyed;
+    }
+    _liveSet(ids) {
+        return ids.filter(id => this._live(id)).join(' ');
+    }
+    // The registered name of each Sigenergy Local Modbus device, e.g. sigen_ac_charger_2.
+    _localDevices() {
+        return [...new Set([...Object.keys(this._localStems()), ...Object.keys(this._localKeys())])];
+    }
     // A default Sigenergy Local Modbus entity ID as its device registered it.
     _localId(id) {
-        const stems = this._localStems(), dot = id.indexOf('.'), object = id.slice(dot + 1);
+        const keyed = this._localKeys(), dot = id.indexOf('.'), object = id.slice(dot + 1);
+        const device = Object.keys(keyed).filter(part => object.startsWith(`${part}_`)).sort((a, b) => b.length - a.length)[0];
+        const key = device && LOCAL_KEYS[LOCAL_KINDS.find(([pattern]) => pattern.test(device))?.[1]]?.[object.slice(device.length + 1)];
+        const found = key && keyed[device][`${id.slice(0, dot)}.${key}`];
+        if (found) return found;
+        const stems = this._localStems();
         const part = Object.keys(stems).filter(part => stems[part] && object.startsWith(`${part}_`)).sort((a, b) => b.length - a.length)[0];
         return part ? `${id.slice(0, dot + 1)}${stems[part]}${object.slice(part.length)}` : id;
     }
@@ -1644,7 +1732,7 @@ class SigenergyFlowCard extends HTMLElement {
         if (this.config.entities?.ac_charger_power !== undefined) return null;
         if (!this._acFound) {
             const found = new Map(Object.keys(this._hass.entities ?? this._hass.states).map(power => [Number(scan.power.exec(power)?.[1]), power]));
-            for (const device of Object.keys(this._localStems())) {
+            for (const device of this._localDevices()) {
                 const n = Number(/^sigen_ac_charger_(\d+)$/.exec(device)?.[1]);
                 if (Number.isFinite(n)) found.set(n, this._localId(`${scan.prefix}${n}_charging_power`));
             }
@@ -1835,7 +1923,7 @@ class SigenergyFlowCard extends HTMLElement {
             const match = scheme.scan.exec(id);
             if (match) found.set(match[1], Number(match[2] ?? 0));
         }
-        if (local) for (const part of Object.keys(this._localStems())) {
+        if (local) for (const part of this._localDevices()) {
             const match = scheme.device.exec(part);
             if (match) found.set(part, Number(match[1] ?? 0));
         }

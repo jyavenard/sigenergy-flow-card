@@ -231,6 +231,7 @@ The card reads all its data locally, over modbus, through the [Sigenergy ESS](ht
 - The card uses its default entity IDs: `sensor.sigen_plant_*`, `sensor.sigen_inverter_*` and `sensor.sigen_ac_charger_*`.
   - Since 2026.8, Home Assistant puts a device's area in front of its new entity IDs, e.g. `sensor.garage_sigen_plant_pv_power`. The card finds these by itself, for each device.
   - It also finds a device you renamed, e.g. `sensor.home_battery_pv_power`.
+  - With many server languages (German, French, Spanish, Dutch, Swedish and others), Home Assistant names new entity IDs in that language, e.g. `sensor.sigen_plant_pv_leistung` in German. The card finds them too. It needs Sigenergy ESS 2.0 or later for this.
 - With [sigenergy2mqtt](https://github.com/seud0nym/sigenergy2mqtt) instead, set `sigenergy_backend: sigenergy2mqtt` (see [sigenergy2mqtt](#sigenergy2mqtt)).
 - Optional: the [Sigenergy ESS – mySigen cloud](https://github.com/TypQxQ/Sigenergy-Local-Modbus-mySigen) add-on, or sigenergy2mqtt's cloud access, for each battery module's readings (see [Battery modules](#battery-modules)).
 
