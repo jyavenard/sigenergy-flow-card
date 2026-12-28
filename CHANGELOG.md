@@ -2,9 +2,14 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
-## v88.1
+## v89
 
 - The card speaks German ([#46](https://github.com/jyavenard/sigenergy-flow-card/pull/46)).
+- Times follow your Home Assistant profile's **Time format**: 12 or 24 hours, else your language's way. They followed the browser's locale.
+  - This covers the update time, sunrise and sunset, the chart tip and the missing-data notes.
+  - A profile set to System keeps the browser's format.
+  - Home Assistant has no Australian English. With the profile in English, times read "2:30 PM", unless its Time format is System.
+- New option `time_format`: `12`, `24`, or a locale such as `en-AU`, for the card's times. `auto`, the default, follows the profile.
 
 ## v88
 
