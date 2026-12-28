@@ -18,7 +18,7 @@
 const VERSION = 'v88';
 
 // The languages in translations/ (see its README.md).
-const TRANSLATIONS = ['fr'];
+const TRANSLATIONS = ['de', 'fr'];
 const TRANSLATIONS_URL = `https://cdn.jsdelivr.net/gh/jyavenard/sigenergy-flow-card@${VERSION}/translations/`;
 const TRANSLATIONS_KEY = 'sigenergy-flow-card-translations';
 // Marks text for tools/check-translations.js where it isn't passed to _t directly.
