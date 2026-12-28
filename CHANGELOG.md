@@ -2,6 +2,17 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v88
+
+- The card speaks French. Its text follows the language of your Home Assistant profile.
+  - Each language is a file in `translations/`. The card fetches its file from GitHub once per version and keeps it in the browser.
+  - Without a translation for your language, or without a connection to GitHub, the card stays in English.
+  - Entity names and states come from Home Assistant, in your language.
+  - Numbers and dates still follow the browser's locale.
+- New option `translations`: the URL of a translation file, to try one before it is released, or a mapping of English text to your own.
+- Translations are welcome. `translations/README.md` explains how to write one.
+- `tools/check-translations.js` checks a translation: unknown keys, placeholders, forbidden characters. It warns about text likely too wide for its place on a desktop or a phone.
+
 ## v87
 
 - The card finds Sigenergy ESS entities whatever language Home Assistant built their IDs in ([#44](https://github.com/jyavenard/sigenergy-flow-card/issues/44)).
