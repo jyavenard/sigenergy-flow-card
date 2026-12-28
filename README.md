@@ -351,6 +351,7 @@ All options are optional.
 | `theme` | `auto` | The colours: `light`, `dark`, or `auto`. `auto` follows Home Assistant's light or dark mode, as set in your profile, else the artwork's. |
 | `date_format` | `auto` | The period picker's date format, e.g. `DD/MM/YYYY`, `MM-DD-YY` or `YYYY.MM.DD`. `auto` follows your Home Assistant profile's **Date format**, else `YYYY-MM-DD`. |
 | `translations` | none | Text in another language than Home Assistant's: the URL of a translation file, or a mapping of English text to your own (see [Language](#language)). |
+| `time_format` | `auto` | The times' format: `12` or `24` hours, or a locale's, e.g. `en-AU`. `auto` follows your Home Assistant profile's **Time format**, else its language. |
 | `tap_action` | none | A Home Assistant action, e.g. to open another dashboard. It runs on a tap on the title, which then ends with ›. It also runs on a tap anywhere on the card that isn't already tappable; on the full card, only the title and the house. |
 
 ### Example
@@ -1114,7 +1115,7 @@ The card is in English unless it has a translation for your Home Assistant profi
 - The card fetches its language's file from the release on GitHub (through jsDelivr), once per version, and keeps it in the browser.
 - Until that file arrives, the card shows the language it last used. Without a connection to GitHub, it stays in English.
 - Entity names and states come from Home Assistant, already in your language.
-- Numbers and dates follow the browser's locale; the period's dates follow `date_format`.
+- Times follow your profile's **Time format** (12 or 24 hours), else its language; `time_format` sets them for the card. Numbers and other dates follow the browser's locale; the period's dates follow `date_format`.
 
 `translations` changes the text:
 

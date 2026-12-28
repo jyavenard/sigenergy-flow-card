@@ -864,6 +864,12 @@ class SigenergyFlowCard extends HTMLElement {
         const dateFormat = DATE_FORMAT.exec(config.date_format ?? 'auto');
         if (config.date_format !== undefined && config.date_format !== 'auto' && !(dateFormat && new Set([dateFormat[1][0], dateFormat[3][0], dateFormat[4][0]]).size === 3))
             throw new Error(`Unknown date_format "${config.date_format}". Valid values: auto, or DD, MM and YYYY (or YY) in any order with one separator, e.g. DD/MM/YYYY`);
+        const time = config.time_format;
+        if (time !== undefined && !['auto', '12', '24'].includes(String(time))) {
+            let known = false;
+            try { known = typeof time === 'string' && Intl.DateTimeFormat.supportedLocalesOf(time).length > 0; } catch { }
+            if (!known) throw new Error(`Unknown time_format "${time}". Valid values: auto, 12, 24, or a locale, e.g. en-AU`);
+        }
         const periods = Object.keys(PERIODS).filter(period => this._solo || PERIODS[period] !== 'Last 7 days');
         oneOf('period', periods);
         const entities = config.entities ?? {};
@@ -926,6 +932,7 @@ class SigenergyFlowCard extends HTMLElement {
             show_period_picker: true,
             tap_action: null,
             date_format: 'auto',
+            time_format: 'auto',
             ...this.constructor.defaults,
             ...config,
             sigenergy_backend: backend,
@@ -3339,7 +3346,7 @@ class SigenergyFlowCard extends HTMLElement {
         this._updatePv();
         this._updateGrid();
         this._updateHome();
-        this._text('stamp', new Date().toLocaleTimeString([], { timeZone: this._zone }));
+        this._text('stamp', new Date().toLocaleTimeString(...this._timeFormat({ timeZone: this._zone })));
     }
     // The Battery level panel.
     _updateBattery() {
@@ -4326,8 +4333,16 @@ class SigenergyFlowCard extends HTMLElement {
     _loadTotal(loads, t) {
         return loads.reduce((sum, s) => s.breaks?.some(b => b.start < t && t < b.end) ? sum : sum + Math.min(0, this._heldAt(s.points, t) ?? 0), 0);
     }
+    // Times as time_format sets them: 12 or 24 hours, or a locale's way; with auto, as Home Assistant's profile sets
+    // them: 12 or 24 hours, else its language's way (the browser's with System).
+    _timeFormat(options) {
+        const set = String(this.config.time_format), { language, time_format: profile } = this._hass?.locale ?? {};
+        const format = set === 'auto' ? profile : set, own = !['auto', '12', '24'].includes(set);
+        const locale = own ? set : format === 'system' || !language ? [] : language;
+        return [locale, { ...options, ...(format === '12' ? { hourCycle: 'h12' } : format === '24' ? { hourCycle: 'h23' } : {}) }];
+    }
     _clock(t) {
-        return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: this._zone });
+        return new Date(t).toLocaleTimeString(...this._timeFormat({ hour: '2-digit', minute: '2-digit', timeZone: this._zone }));
     }
     // Each hour's energy (kWh) is its average power, placed at the middle of the hour. A missing hour between the first
     // and the last breaks the line. With [night], the hours before the first and after the last are night: nothing.
