@@ -2,6 +2,10 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v88.1
+
+- The card speaks German ([#46](https://github.com/jyavenard/sigenergy-flow-card/pull/46)).
+
 ## v88
 
 - The card speaks French. Its text follows the language of your Home Assistant profile.
