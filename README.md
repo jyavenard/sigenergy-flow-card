@@ -50,6 +50,7 @@ No other custom cards (button-card, card-mod, Mushroom) are needed.
 - [Plant and inverter sensors](#plant-and-inverter-sensors)
 - [Battery modules](#battery-modules)
 - [Style](#style)
+- [Language](#language)
 - [Flow animation](#flow-animation)
 - [Custom entities](#custom-entities)
 - [Using the card with a third-party charger](#using-the-card-with-a-third-party-charger)
@@ -349,6 +350,7 @@ All options are optional.
 | `style` | `auto` | The artwork: `day`, `night`, or `auto` (day between sunrise and sunset). |
 | `theme` | `auto` | The colours: `light`, `dark`, or `auto`. `auto` follows Home Assistant's light or dark mode, as set in your profile, else the artwork's. |
 | `date_format` | `auto` | The period picker's date format, e.g. `DD/MM/YYYY`, `MM-DD-YY` or `YYYY.MM.DD`. `auto` follows your Home Assistant profile's **Date format**, else `YYYY-MM-DD`. |
+| `translations` | none | Text in another language than Home Assistant's: the URL of a translation file, or a mapping of English text to your own (see [Language](#language)). |
 | `tap_action` | none | A Home Assistant action, e.g. to open another dashboard. It runs on a tap on the title, which then ends with ›. It also runs on a tap anywhere on the card that isn't already tappable; on the full card, only the title and the house. |
 
 ### Example
@@ -1105,6 +1107,33 @@ Sensors to enable:
 
 With several inverters, each one gets its own stack.
 
+## Language
+
+The card is in English unless it has a translation for your Home Assistant profile's **Language**. Each translation is a file in [`translations/`](translations/README.md), which explains how to write one.
+
+- The card fetches its language's file from the release on GitHub (through jsDelivr), once per version, and keeps it in the browser.
+- Until that file arrives, the card shows the language it last used. Without a connection to GitHub, it stays in English.
+- Entity names and states come from Home Assistant, already in your language.
+- Numbers and dates follow the browser's locale; the period's dates follow `date_format`.
+
+`translations` changes the text:
+
+- a URL loads that file instead of the release's, e.g. a translation you're writing, copied to `/config/www/`:
+
+  ```yaml
+  translations: /local/sigenergy-de.json
+  ```
+
+- a mapping replaces single texts, whatever the language:
+
+  ```yaml
+  translations:
+    Grid imported: Bought
+    SOLAR: PV
+  ```
+
+A translation can't contain `<`, `>`, `"` or `&`: the card leaves out any text that does.
+
 ## Style
 
 `style` selects the photo:
@@ -1453,6 +1482,8 @@ Small Python scripts in `tools/` query the system directly over Modbus TCP (port
 - `tools/sigen_evac.py`: scans Modbus device IDs to find the AC charger (EVAC), and prints its total energy consumed.
 
 The card itself reads everything from Home Assistant entities, battery level, phase power mode and AC charger energy included. It doesn't need these scripts: they're for use outside Home Assistant.
+
+`tools/check-translations.js` collects the card's English text into `translations/en.json` and checks each translation against it (see [`translations/README.md`](translations/README.md)).
 
 `tools/screenshots.js` regenerates the screenshots in `docs/screenshots/`. It renders one simulated day and the week before it, so the tiles, charts and statistics agree. It uses WebKit through [Playwright](https://playwright.dev), and needs Node.js (see the comment at its top).
 

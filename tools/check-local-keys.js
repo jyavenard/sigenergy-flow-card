@@ -15,7 +15,7 @@ const SRC = fs.readFileSync(path.join(ROOT, 'sigenergy-flow-card.js'), 'utf8');
 const from = SRC.indexOf('const GRID_PHASES'), to = SRC.indexOf('const DAILY_TILES');
 if (from < 0 || to < 0) throw new Error('The card no longer has GRID_PHASES or DAILY_TILES');
 const { DEFAULT_ENTITIES, BACKENDS, LOCAL_KINDS, LOCAL_KEYS, SIGEN_ONLY_PV, AC_CHARGER_2, PV_KEYS, slugify } = new Function(
-    `${SRC.slice(from, to)}; return { DEFAULT_ENTITIES, BACKENDS, LOCAL_KINDS, LOCAL_KEYS, SIGEN_ONLY_PV, AC_CHARGER_2, PV_KEYS, slugify };`)();
+    `const L = text => text; ${SRC.slice(from, to)}; return { DEFAULT_ENTITIES, BACKENDS, LOCAL_KINDS, LOCAL_KEYS, SIGEN_ONLY_PV, AC_CHARGER_2, PV_KEYS, slugify };`)();
 
 const LOCAL = /^(sensor|number|switch)\.sigen_(plant|inverter|ac_charger)/;
 const backend = BACKENDS.sigenergy_local_modbus;
