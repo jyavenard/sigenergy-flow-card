@@ -1754,8 +1754,10 @@ class SigenergyFlowCard extends HTMLElement {
             const device = entry.platform === 'sigen' && !found.has(entry.device_id) && this._hass.devices?.[entry.device_id];
             if (!device?.name) continue;
             // A renamed device keeps its own name in the entity IDs it had before.
-            const object = `_${entry.entity_id.slice(entry.entity_id.indexOf('.') + 1)}`, part = slugify(device.name);
-            const shown = [device.name_by_user && slugify(device.name_by_user), part].find(name => name && object.includes(`_${name}_`));
+            const object = `_${entry.entity_id.slice(entry.entity_id.indexOf('.') + 1)}`, part = this._localPart(device);
+            // A PV string's own name can repeat on another inverter.
+            const names = part === slugify(device.name) ? [device.name_by_user && slugify(device.name_by_user), part] : [part];
+            const shown = names.find(name => name && object.includes(`_${name}_`));
             if (!shown) continue;
             found.add(entry.device_id);
             const stem = object.slice(1, object.indexOf(`_${shown}_`) + shown.length + 1);
@@ -1774,7 +1776,7 @@ class SigenergyFlowCard extends HTMLElement {
         for (const entry of Object.values(this._hass.entities)) {
             const device = entry.platform === 'sigen' && entry.translation_key && this._hass.devices?.[entry.device_id];
             if (!device?.name) continue;
-            const entities = keyed[slugify(device.name)] ??= {}, key = `${entry.entity_id.slice(0, entry.entity_id.indexOf('.'))}.${entry.translation_key}`;
+            const entities = keyed[this._localPart(device)] ??= {}, key = `${entry.entity_id.slice(0, entry.entity_id.indexOf('.'))}.${entry.translation_key}`;
             (entities[key] ??= []).push(entry.entity_id);
         }
         for (const entities of Object.values(keyed)) for (const [key, ids] of Object.entries(entities)) {
@@ -1784,6 +1786,13 @@ class SigenergyFlowCard extends HTMLElement {
         }
         this._keyedClash = clash.length ? { ids: clash, live: this._liveSet(clash) } : null;
         return this._keyed = keyed;
+    }
+    // A Sigenergy Local Modbus device's registered name. A PV string's is its inverter's and number (sigen_inverter_pv1):
+    // Sigenergy ESS 2.1.2 can give the device another name (set_pv_string_names).
+    _localPart(device) {
+        const n = device.identifiers?.find(([domain]) => domain === 'sigen')?.[1]?.match(/_pv(\d+)$/)?.[1]
+          , inverter = n && this._hass.devices?.[device.via_device_id];
+        return inverter?.name ? `${slugify(inverter.name)}_pv${n}` : slugify(device.name);
     }
     _liveSet(ids) {
         return ids.filter(id => this._live(id)).join(' ');
