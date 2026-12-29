@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-/* Sigenergy Flow Card v89 — standalone Home Assistant Lovelace custom card */
-const VERSION = 'v89';
+/* Sigenergy Flow Card v90 — standalone Home Assistant Lovelace custom card */
+const VERSION = 'v90';
 
 // The languages in translations/ (see its README.md).
 const TRANSLATIONS = ['de', 'fr'];
