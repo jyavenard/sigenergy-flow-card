@@ -2,6 +2,16 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v91
+
+- The card speaks Dutch ([#47](https://github.com/jyavenard/sigenergy-flow-card/pull/47)).
+- A new translation no longer waits for a release.
+  - The card takes its language's file from its own release, else from the main branch on GitHub.
+  - A file from main, or the lack of one, is looked up again once a day. A merged translation or a correction shows within a day or so.
+  - The release's own file is kept in the browser until the card's version changes, as before.
+- `translations` takes a language, e.g. `translations: nl`, to show the card in it whatever your profile's language. `en` keeps it in English.
+  - `NL`, `nl-nl` and `nl_NL` work too. A region without a file of its own falls back to its language.
+
 ## v90
 
 - `car_shown` and `car_shown_2` accept an `input_boolean` helper.
