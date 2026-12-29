@@ -2,7 +2,7 @@
 // Collects the card's English text (each t('…'), this._t('…'), L('…') and this._tn(n, '…', '…')) into
 // translations/en.json, and checks every other translations/<language>.json against it: missing and unknown keys,
 // placeholders that differ from the English ones, and characters the card refuses (< > " &). It also checks that
-// TRANSLATIONS lists exactly the files in translations/ and that VERSION matches the version on the card's banner.
+// VERSION matches the version on the card's banner.
 // It warns when a text is likely too wide for its place on the house photo, the Sankey, the tiles, the sun times or the
 // range picker, on the desktop or the phone layout (see SLOTS).
 //
@@ -114,17 +114,10 @@ for (const [key, { value, line }] of english) {
 
 const banner = /Sigenergy Flow Card (v[\w.-]+)/.exec(SRC)?.[1], version = /const VERSION = '([^']+)'/.exec(SRC)?.[1];
 if (banner !== version) errors.push(`VERSION is ${version}, the banner says ${banner}`);
-const listed = /const TRANSLATIONS = \[([^\]]*)\]/.exec(SRC);
-const languages = listed ? [...listed[1].matchAll(/'([^']+)'/g)].map(m => m[1]) : null;
-if (!languages) errors.push('The card no longer has const TRANSLATIONS = [...]');
 
 fs.mkdirSync(DIR, { recursive: true });
 fs.writeFileSync(path.join(DIR, 'en.json'), `${JSON.stringify(Object.fromEntries([...english].map(([key, { value }]) => [key, value])), null, 2)}\n`);
 const files = fs.readdirSync(DIR).filter(f => f.endsWith('.json') && f !== 'en.json').map(f => f.slice(0, -5)).sort();
-if (languages) {
-    for (const lang of files) if (!languages.includes(lang)) errors.push(`translations/${lang}.json isn't in TRANSLATIONS`);
-    for (const lang of languages) if (!files.includes(lang)) errors.push(`TRANSLATIONS lists ${lang}, which has no translations/${lang}.json`);
-}
 
 const summary = [], warnings = [];
 const asked = process.argv[process.argv.indexOf('--layout') + 1], layouts = process.argv.includes('--layout') ? [asked] : LAYOUTS;

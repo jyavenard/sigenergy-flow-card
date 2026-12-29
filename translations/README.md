@@ -10,7 +10,7 @@ Each `<language>.json` here translates the card's text into one language. The ca
 2. Replace each value with its translation. Keep the keys (the English on the left) as they are.
 3. Delete any line you leave untranslated: that text stays in English.
 4. Try it in Home Assistant before sending it (see below).
-5. Open a pull request with the file. It ships with the next release.
+5. Open a pull request with the file. Once it's merged, the card finds it within a day, and the next release includes it.
 
 ## Rules
 
@@ -30,7 +30,7 @@ Copy your file to `/config/www/` and add to the card:
 translations: /local/de.json
 ```
 
-Reload the page after each change. Remove the line once your file is released.
+Reload the page after each change. Remove the line once your file is merged.
 
 ## Checking
 
@@ -46,4 +46,4 @@ It regenerates `en.json` from the card and reports, for each translation:
 
 It also warns when a text is likely too wide for its place: the house photo's readings, the Sankey's boxes, the tiles, the sun times and the range picker, on the desktop and the phone layouts. `--layout desktop` or `--layout phone` checks one layout. The widths are estimates: shorten a flagged text, or check it in Home Assistant. "(English too)" marks a place the English doesn't fit either.
 
-It prints how much of each file is translated. A new file must be added to `TRANSLATIONS` in `sigenergy-flow-card.js`.
+It prints how much of each file is translated.

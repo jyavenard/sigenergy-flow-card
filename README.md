@@ -1167,7 +1167,10 @@ With several inverters, each one gets its own stack.
 
 The card is in English unless it has a translation for your Home Assistant profile's **Language**. Each translation is a file in [`translations/`](translations/README.md), which explains how to write one.
 
-- The card fetches its language's file from the release on GitHub (through jsDelivr), once per version, and keeps it in the browser.
+- The card fetches its language's file from GitHub (through jsDelivr) and keeps it in the browser.
+  - It takes the file from its own release, once per version.
+  - A translation merged since the release comes from the main branch. The card looks for it again once a day, so a new or corrected file shows within a day or so.
+  - Without a translation for your language, it looks again once a day.
 - Until that file arrives, the card shows the language it last used. Without a connection to GitHub, it stays in English.
 - Entity names and states come from Home Assistant, already in your language.
 - Times follow your profile's **Time format** (12 or 24 hours), else its language; `time_format` sets them for the card. Numbers and other dates follow the browser's locale; the period's dates follow `date_format`.

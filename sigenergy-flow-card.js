@@ -17,10 +17,10 @@
 /* Sigenergy Flow Card v90 — standalone Home Assistant Lovelace custom card */
 const VERSION = 'v90';
 
-// The languages in translations/ (see its README.md).
-const TRANSLATIONS = ['de', 'fr'];
-const TRANSLATIONS_URL = `https://cdn.jsdelivr.net/gh/jyavenard/sigenergy-flow-card@${VERSION}/translations/`;
+const TRANSLATIONS_CDN = 'https://cdn.jsdelivr.net/gh/jyavenard/sigenergy-flow-card';
 const TRANSLATIONS_KEY = 'sigenergy-flow-card-translations';
+// How long a translation from main, or the lack of one, is kept before it is looked up again.
+const TRANSLATIONS_RECHECK = 24 * 3600e3;
 // Marks text for tools/check-translations.js where it isn't passed to _t directly.
 const L = text => text;
 // The card's text goes into its HTML, so a translation with markup is dropped.
@@ -29,20 +29,49 @@ const cleanTable = table => Object.fromEntries(Object.entries(table && typeof ta
 const savedTranslations = () => { try { return JSON.parse(localStorage.getItem(TRANSLATIONS_KEY)) ?? {}; } catch { return {}; } };
 const saveTranslations = saved => { try { localStorage.setItem(TRANSLATIONS_KEY, JSON.stringify(saved)); } catch {} };
 const translationTables = new Map();
-// The table at [url], null when it can't be read; a release's is read from the browser's storage once saved there.
+// The table at [url] (the translations option), null when it can't be read.
 const loadTranslations = url => {
     if (!translationTables.has(url)) translationTables.set(url, (async () => {
-        const release = url.startsWith(TRANSLATIONS_URL), saved = savedTranslations();
-        if (release && saved.url === url) return saved.table;
-        const response = await fetch(url, { cache: release ? 'default' : 'no-cache' });
+        const response = await fetch(url, { cache: 'no-cache' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return cleanTable(await response.json());
+        return { url, table: cleanTable(await response.json()) };
     })().catch(error => {
         console.warn(`sigenergy-flow-card: translations not loaded from ${url}: ${error.message}`);
         translationTables.delete(url);
         return null;
     }));
     return translationTables.get(url);
+};
+// The files that may translate [language], best first: the language, then its base (pt-BR, then pt), each from this
+// version's release, then from main (a translation merged since).
+const translationSources = language => [...new Set([language, language.split('-')[0]])].filter(name => name !== 'en' && !name.startsWith('en-'))
+    .flatMap(name => [VERSION, 'main'].map(ref => `${TRANSLATIONS_CDN}@${ref}/translations/${name}.json`));
+// [language]'s translation, kept in the browser: { url, table }, url null for none. The best file is kept for the
+// version; another, or none, is looked up again after TRANSLATIONS_RECHECK. Null when nothing is known yet.
+const loadLanguage = language => {
+    const key = `language:${language}`;
+    if (!translationTables.has(key)) translationTables.set(key, (async () => {
+        const saved = savedTranslations(), sources = translationSources(language);
+        const known = saved.language === language && saved.version === VERSION && saved.table && typeof saved.table === 'object';
+        if (known && (saved.url === sources[0] || Date.now() - saved.checked < TRANSLATIONS_RECHECK)) return saved;
+        let found = { url: null, table: {} };
+        for (const url of sources) {
+            const response = await fetch(url, { cache: url === sources[0] ? 'default' : 'no-cache' });
+            if (response.status === 404) continue;
+            if (!response.ok) throw new Error(`HTTP ${response.status} from ${url}`);
+            found = { url, table: cleanTable(await response.json()) };
+            break;
+        }
+        found = { language, version: VERSION, checked: Date.now(), ...found };
+        saveTranslations(found);
+        return found;
+    })().catch(error => {
+        console.warn(`sigenergy-flow-card: translations for ${language} not loaded: ${error.message}`);
+        translationTables.delete(key);
+        const saved = savedTranslations();
+        return saved.language === language && saved.version === VERSION && saved.table ? saved : null;
+    }));
+    return translationTables.get(key);
 };
 
 // Scene coordinates: the house photo (1676x557 units) sits between a band above it for the SOLAR and HOME
@@ -816,24 +845,16 @@ class SigenergyFlowCard extends HTMLElement {
         const has = key => (this._overrides?.[key] ?? this._strings?.[key]) !== undefined;
         return this._t(has(form) ? form : has(other) || count !== 1 ? other : one, all);
     }
-    // translations as a URL, else the release's file for Home Assistant's language (or its base); null for English.
-    _translationsUrl() {
-        const option = this.config.translations;
-        if (typeof option === 'string') return option;
-        const language = this._hass?.locale?.language ?? this._hass?.language ?? 'en';
-        const file = [language, language.split('-')[0]].find(name => TRANSLATIONS.includes(name));
-        return file ? `${TRANSLATIONS_URL}${file}.json` : null;
-    }
+    // The translations option's URL, else Home Assistant's language.
     _translate() {
-        const url = this._translationsUrl();
-        if (url === this._stringsWanted) return;
-        this._stringsWanted = url;
-        (url ? loadTranslations(url) : Promise.resolve({})).then(table => {
-            if (table === null || this._stringsWanted !== url) return;
-            if (!url || url.startsWith(TRANSLATIONS_URL)) saveTranslations({ url, table });
-            if (url === this._stringsUrl) return;
-            this._strings = table;
-            this._stringsUrl = url;
+        const option = this.config.translations, language = this._hass?.locale?.language ?? this._hass?.language ?? 'en';
+        const wanted = typeof option === 'string' ? option : `language:${language}`;
+        if (wanted === this._stringsWanted) return;
+        this._stringsWanted = wanted;
+        (typeof option === 'string' ? loadTranslations(option) : loadLanguage(language)).then(found => {
+            if (!found || this._stringsWanted !== wanted || found.url === this._stringsUrl) return;
+            this._strings = found.table;
+            this._stringsUrl = found.url;
             this._build();
             if (this.isConnected) this._startFlowAnimation();
             const hass = this._hass;
