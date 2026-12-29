@@ -336,7 +336,7 @@ All options are optional.
 | `show_inverter_efficiency` | `false` | Show the inverter's efficiency beside SigenStor's power, e.g. **553 W (η 68%)** (see [Inverter efficiency](#inverter-efficiency)). |
 | `battery_remaining_target` | `auto` | The SOC the remaining time counts down to while discharging. `auto`: the Backup SOC on grid, the discharge cut-off SOC off grid (by `grid_status`; on grid without it). `backup_soc`: always the Backup SOC, also for the idle power-cut estimate. `discharge_cut_off_soc`: always the discharge cut-off SOC. |
 | `home_includes_ac_charger` | `false` | `true` when `home_power` includes the AC charger (and the second one), e.g. a third-party one. HOME, its chart line and its forecast then deduct the charger's power (see [Using the card with a third-party charger](#using-the-card-with-a-third-party-charger)). |
-| `car_shown` | `auto` | Show the car in the garage. `auto`: while it charges. `true`: always. `false`: never. A `binary_sensor`: while it's on. A `device_tracker`: while it's home (see [AC and DC car chargers](#ac-and-dc-car-chargers)). |
+| `car_shown` | `auto` | Show the car in the garage. `auto`: while it charges. `true`: always. `false`: never. A `binary_sensor` or `input_boolean`: while it's on. A `device_tracker`: while it's home (see [AC and DC car chargers](#ac-and-dc-car-chargers)). |
 | `car` | none | A different car for the garage, by name from the card's `cars/` folder, or an entity whose state is that name (see [Changing the car](#changing-the-car)). |
 | `car_image` | none | The URL of your own car overlay, instead of `car`. |
 | `car_image_night` | `car_image` | The same car at night. |
@@ -643,17 +643,23 @@ car_shown_2: binary_sensor.second_car_home
 
 ### Which car is on which charger
 
-With two cars and the double garage, `car` and `car_2` can each follow an entity. Then the garage shows the right car at each charger.
+With two cars and the double garage, an automation can tell the card which car is in each bay. Then the garage shows the right car at each charger, plugged in or not, and each car parked in its bay while it's home.
 
-- The car integration knows whether each car is plugged in, and how much power it takes.
+- The car integration knows where each car is, whether it's plugged in, and how much power it takes.
 - The Sigenergy integration knows whether a vehicle is connected to each charger, and how much power it delivers.
-- An automation matches the two. It writes each charger's car into a text helper, which the card reads.
+- An automation matches the two. For each bay, it writes the car into a text helper, and whether a car is there into a toggle helper. The card reads both.
 
-The example below uses [Tessie](https://www.home-assistant.io/integrations/tessie/). Its entities for a car named "car_a" are `sensor.car_a_charger_power`, `sensor.car_a_charging` and `binary_sensor.car_a_charge_cable`. Other car integrations work the same with their own entities: a charging power in kW, a charge cable sensor (on while plugged in) and a charging state.
+The example below uses [Tessie](https://www.home-assistant.io/integrations/tessie/). Its entities for a car named "car_a" are `sensor.car_a_charger_power`, `sensor.car_a_charging`, `binary_sensor.car_a_charge_cable` and `device_tracker.car_a_location`. Other car integrations work the same with their own entities: a charging power in kW, a charge cable sensor (on while plugged in), a charging state and a location.
 
-1. **Create two text helpers**: Settings → Devices & services → Helpers → Create helper → Text. Name them "Garage AC car" and "Garage DC car". Check that their entity IDs are `input_text.garage_ac_car` and `input_text.garage_dc_car`.
+When it's home and not charging, car A parks in the DC charger's bay and car B in the AC charger's.
+
+1. **Create four helpers**: Settings → Devices & services → Helpers → Create helper.
+   - Text: "Garage AC car" and "Garage DC car".
+   - Toggle: "Garage AC car present" and "Garage DC car present".
+
+   Check their entity IDs: `input_text.garage_ac_car`, `input_text.garage_dc_car`, `input_boolean.garage_ac_car_present` and `input_boolean.garage_dc_car_present`.
 2. **Create the automation**: Settings → Automations & scenes → Create automation → ⋮ → Edit in YAML, and paste the YAML below. Then replace:
-   - `car_a` and `car_b` with your cars' names in their entity IDs (e.g. `sensor.glacier_charger_power`);
+   - `car_a` and `car_b` with your cars' names in their entity IDs (e.g. `sensor.glacier_charger_power`, `device_tracker.glacier_location`);
    - `model-y-glacier-blue` and `model-3-stealth-grey` with your cars from the [list above](#changing-the-car), car A's and car B's;
    - the Sigenergy entities, if yours differ from Sigenergy ESS's defaults. With sigenergy2mqtt, they are `sensor.sigen_0_ac_charger_1_charging_power`, `sensor.sigen_0_ac_charger_1_running_state`, `sensor.sigen_0_dc_charger_1_output_power`, `sensor.sigen_0_dc_charger_1_running_state` and `sensor.sigen_0_dc_charger_1_vehicle_soc`.
 
@@ -662,27 +668,34 @@ The example below uses [Tessie](https://www.home-assistant.io/integrations/tessi
    - Since 2026.8, Home Assistant puts the device's area in front of new entity IDs, e.g. `sensor.bedroom_sigen_ac_charger_charging_power` for a charger in the Bedroom area.
    - An install upgraded from Sigenergy ESS 1.x can have `sensor.sigen_inverter_dc_charger_dc_charger_output_power` for the DC charger's power.
 
-   A missing entity reads as 0 or not connected, with no error. The automation then stops updating the cars. Check again after updating Home Assistant or the integrations.
+   A missing entity reads as 0, not connected or away, with no error. The automation then shows the wrong cars. Check again after updating Home Assistant or the integrations.
 
    Save it, then run it once from its ⋮ menu.
 3. **Point the card at the helpers**:
 
    ```yaml
    car: input_text.garage_ac_car
+   car_shown: input_boolean.garage_ac_car_present
    car_2: input_text.garage_dc_car
+   car_shown_2: input_boolean.garage_dc_car_present
    ```
 
-How the automation decides, whenever any of its entities changes, and at start-up:
+How the automation decides, whenever any of its entities changes, and at start-up.
+
+Which car is on a charger that reports a vehicle:
 
 - A car that's charging is on the charger whose power is closest to its own.
 - Say one car is plugged in but not charging (charging complete, or waiting for solar), and the other isn't plugged in. That car is on the only charger that reports a vehicle:
   - the AC charger, while its state is Reserving, Preparing, EV Ready or Charging;
   - the DC charger, while it reports the vehicle's SOC or a connected state.
 - The other car is then on the other charger.
-- With both cars plugged in and neither charging, nothing changes. The cars stay where they were last seen charging.
-- With no car plugged in, car B goes back to the AC charger, the default.
+- With both cars plugged in and neither charging, each charger keeps the car it had.
 
-Whether each bay shows its car at all is still the card's decision, from the chargers (see [Double garage](#double-garage)). The helpers only say which car it is.
+What each bay shows:
+
+- A charger that reports a vehicle: its car, plugged in. The card lights the charger while it delivers power.
+- Otherwise, a car that's home and on neither charger, parked in its own bay. If the other car is connected there, it parks in the free bay.
+- Otherwise, nothing.
 
 ```yaml
 alias: Garage cars follow the chargers
@@ -696,6 +709,8 @@ triggers:
       - binary_sensor.car_b_charge_cable
       - sensor.car_a_charging
       - sensor.car_b_charging
+      - device_tracker.car_a_location
+      - device_tracker.car_b_location
       - sensor.sigen_ac_charger_charging_power
       - sensor.sigen_inverter_dc_charger_output_power
       - sensor.sigen_ac_charger_system_state
@@ -763,11 +778,11 @@ variables:
     {%- endif -%}
   # Nothing charging: a car that's plugged in, alone, goes with the
   # only charger that has a vehicle connected.
-  parked: >-
+  plugged: >-
     {%- if car_a_in and not car_b_in -%} model-y-glacier-blue
     {%- elif car_b_in and not car_a_in -%} model-3-stealth-grey
     {%- endif -%}
-  parked_on: >-
+  plugged_on: >-
     {%- if ac_in and not dc_in -%} ac
     {%- elif dc_in and not ac_in -%} dc
     {%- endif -%}
@@ -776,31 +791,71 @@ variables:
     {%- elif car_b_on == 'ac' -%} model-3-stealth-grey
     {%- elif car_a_on == 'dc' -%} model-3-stealth-grey
     {%- elif car_b_on == 'dc' -%} model-y-glacier-blue
-    {%- elif parked and parked_on == 'ac' -%} {{ parked }}
-    {%- elif parked == 'model-y-glacier-blue' and parked_on == 'dc' -%}
+    {%- elif plugged and plugged_on == 'ac' -%} {{ plugged }}
+    {%- elif plugged == 'model-y-glacier-blue' and plugged_on == 'dc' -%}
       model-3-stealth-grey
-    {%- elif parked and parked_on == 'dc' -%} model-y-glacier-blue
+    {%- elif plugged and plugged_on == 'dc' -%} model-y-glacier-blue
     {%- elif not car_a_in and not car_b_in -%} model-3-stealth-grey
     {%- endif -%}
   dc_car: >-
     {%- if ac_car == 'model-y-glacier-blue' -%} model-3-stealth-grey
     {%- elif ac_car -%} model-y-glacier-blue
     {%- endif -%}
+  # The car on each charger that reports a vehicle. Both plugged in,
+  # neither charging: the car it already had.
+  ac_now: >-
+    {%- if not ac_in -%}
+    {%- elif ac_car -%} {{ ac_car }}
+    {%- else -%} {{ states('input_text.garage_ac_car') }}
+    {%- endif -%}
+  dc_now: >-
+    {%- if not dc_in -%}
+    {%- elif dc_car -%} {{ dc_car }}
+    {%- elif ac_now == 'model-y-glacier-blue' -%} model-3-stealth-grey
+    {%- elif ac_now -%} model-y-glacier-blue
+    {%- else -%} {{ states('input_text.garage_dc_car') }}
+    {%- endif -%}
+  # A car that's home and on neither charger is parked.
+  car_a_free: >-
+    {{ is_state('device_tracker.car_a_location', 'home')
+       and 'model-y-glacier-blue' not in [ac_now, dc_now] }}
+  car_b_free: >-
+    {{ is_state('device_tracker.car_b_location', 'home')
+       and 'model-3-stealth-grey' not in [ac_now, dc_now] }}
+  # A parked car takes its own bay (car A: DC, car B: AC), else the
+  # free one.
+  ac_bay: >-
+    {%- if ac_now -%} {{ ac_now }}
+    {%- elif car_b_free -%} model-3-stealth-grey
+    {%- elif car_a_free and dc_now -%} model-y-glacier-blue
+    {%- endif -%}
+  dc_bay: >-
+    {%- if dc_now -%} {{ dc_now }}
+    {%- elif car_a_free -%} model-y-glacier-blue
+    {%- elif car_b_free and ac_now -%} model-3-stealth-grey
+    {%- endif -%}
 actions:
-  # Both plugged in, neither charging: both keep their last car.
-  # Nothing plugged in: back to the default, car B on AC.
-  - condition: template
-    value_template: "{{ ac_car != '' }}"
-  - action: input_text.set_value
+  # An empty bay keeps its last car, hidden.
+  - if: "{{ ac_bay != '' }}"
+    then:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.garage_ac_car
+        data:
+          value: "{{ ac_bay }}"
+  - action: "input_boolean.turn_{{ 'on' if ac_bay else 'off' }}"
     target:
-      entity_id: input_text.garage_ac_car
-    data:
-      value: "{{ ac_car }}"
-  - action: input_text.set_value
+      entity_id: input_boolean.garage_ac_car_present
+  - if: "{{ dc_bay != '' }}"
+    then:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.garage_dc_car
+        data:
+          value: "{{ dc_bay }}"
+  - action: "input_boolean.turn_{{ 'on' if dc_bay else 'off' }}"
     target:
-      entity_id: input_text.garage_dc_car
-    data:
-      value: "{{ dc_car }}"
+      entity_id: input_boolean.garage_dc_car_present
 ```
 
 <!-- Badges -->
@@ -1342,7 +1397,7 @@ entities:
 `car_shown` changes this:
 
 - `true` shows the car all the time; `false` never shows it.
-- A `binary_sensor`, e.g. your car's "at home" or "plugged in" sensor: the car shows while it's on.
+- A `binary_sensor`, e.g. your car's "at home" or "plugged in" sensor, or an `input_boolean` helper: the car shows while it's on.
 - A `device_tracker`, your car's location: the car shows while it's `home`.
 - While either is unknown or unavailable, the card falls back to `auto`.
 

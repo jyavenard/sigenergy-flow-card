@@ -854,8 +854,8 @@ class SigenergyFlowCard extends HTMLElement {
         oneOf('garage', ['auto', 'single', 'double']);
         for (const keys of CARS) {
             const shown = config[keys.shown], car = config[keys.car];
-            if (shown !== undefined && !['auto', true, false].includes(shown) && !/^(binary_sensor|device_tracker)\.[a-z0-9_]+$/.test(shown))
-                throw new Error(`Unknown ${keys.shown} "${shown}". Valid values: auto, true, false, a binary_sensor or a device_tracker entity`);
+            if (shown !== undefined && !['auto', true, false].includes(shown) && !/^(binary_sensor|input_boolean|device_tracker)\.[a-z0-9_]+$/.test(shown))
+                throw new Error(`Unknown ${keys.shown} "${shown}". Valid values: auto, true, false, a binary_sensor, input_boolean or device_tracker entity`);
             for (const key of [keys.image, keys.night])
                 if (config[key] !== undefined && config[key] !== null && typeof config[key] !== 'string') throw new Error(`${key} must be an image URL`);
             if (car !== undefined && car !== null && !/^([a-z0-9-]+|[a-z_]+\.[a-z0-9_]+)$/.test(car))
