@@ -21,6 +21,8 @@ const TRANSLATIONS_CDN = 'https://cdn.jsdelivr.net/gh/jyavenard/sigenergy-flow-c
 const TRANSLATIONS_KEY = 'sigenergy-flow-card-translations';
 // How long a translation from main, or the lack of one, is kept before it is looked up again.
 const TRANSLATIONS_RECHECK = 24 * 3600e3;
+// The translations option as a language (nl, pt-BR) rather than a file's URL.
+const LANGUAGE_CODE = /^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/i;
 // Marks text for tools/check-translations.js where it isn't passed to _t directly.
 const L = text => text;
 // The card's text goes into its HTML, so a translation with markup is dropped.
@@ -841,17 +843,23 @@ class SigenergyFlowCard extends HTMLElement {
     }
     // [one] or [other] by [count] ({n}); a table gives its language's plural forms as [other]#<form>.
     _tn(count, one, other, values) {
-        const all = { n: count, ...values }, form = `${other}#${new Intl.PluralRules(this._hass?.locale?.language).select(count)}`;
+        const all = { n: count, ...values }, form = `${other}#${new Intl.PluralRules(this._language()).select(count)}`;
         const has = key => (this._overrides?.[key] ?? this._strings?.[key]) !== undefined;
         return this._t(has(form) ? form : has(other) || count !== 1 ? other : one, all);
     }
-    // The translations option's URL, else Home Assistant's language.
+    // The card's language: the translations option's, else Home Assistant's.
+    _language() {
+        const option = this.config.translations;
+        if (typeof option === 'string' && LANGUAGE_CODE.test(option)) try { return Intl.getCanonicalLocales(option.replace(/_/g, '-'))[0]; } catch {}
+        return this._hass?.locale?.language ?? this._hass?.language ?? 'en';
+    }
+    // The translations option's URL, else the card's language.
     _translate() {
-        const option = this.config.translations, language = this._hass?.locale?.language ?? this._hass?.language ?? 'en';
-        const wanted = typeof option === 'string' ? option : `language:${language}`;
+        const option = this.config.translations, url = typeof option === 'string' && !LANGUAGE_CODE.test(option) ? option : null;
+        const language = this._language(), wanted = url ?? `language:${language}`;
         if (wanted === this._stringsWanted) return;
         this._stringsWanted = wanted;
-        (typeof option === 'string' ? loadTranslations(option) : loadLanguage(language)).then(found => {
+        (url ? loadTranslations(url) : loadLanguage(language)).then(found => {
             if (!found || this._stringsWanted !== wanted || found.url === this._stringsUrl) return;
             this._strings = found.table;
             this._stringsUrl = found.url;
@@ -920,7 +928,7 @@ class SigenergyFlowCard extends HTMLElement {
         if (config.home_entities !== undefined && config.home_entities !== false && config.home_entities !== null && !Array.isArray(config.home_entities)) throw new Error('home_entities must be a list of entities or false');
         const translations = config.translations;
         if (translations !== undefined && translations !== null && typeof translations !== 'string' && (typeof translations !== 'object' || Array.isArray(translations)))
-            throw new Error('translations must be the URL of a translation file or a mapping of English text: translation');
+            throw new Error('translations must be a language (e.g. nl), the URL of a translation file or a mapping of English text: translation');
         this.config = {
             pv_strings: ['PV1', 'PV2', 'PV3', 'PV4'],
             home_entities: [],

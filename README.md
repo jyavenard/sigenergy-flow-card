@@ -350,7 +350,7 @@ All options are optional.
 | `style` | `auto` | The artwork: `day`, `night`, or `auto` (day between sunrise and sunset). |
 | `theme` | `auto` | The colours: `light`, `dark`, or `auto`. `auto` follows Home Assistant's light or dark mode, as set in your profile, else the artwork's. |
 | `date_format` | `auto` | The period picker's date format, e.g. `DD/MM/YYYY`, `MM-DD-YY` or `YYYY.MM.DD`. `auto` follows your Home Assistant profile's **Date format**, else `YYYY-MM-DD`. |
-| `translations` | none | Text in another language than Home Assistant's: the URL of a translation file, or a mapping of English text to your own (see [Language](#language)). |
+| `translations` | none | Text in another language than Home Assistant's: a language such as `nl`, the URL of a translation file, or a mapping of English text to your own (see [Language](#language)). |
 | `time_format` | `auto` | The times' format: `12` or `24` hours, or a locale's, e.g. `en-AU`. `auto` follows your Home Assistant profile's **Time format**, else its language. |
 | `tap_action` | none | A Home Assistant action, e.g. to open another dashboard. It runs on a tap on the title, which then ends with ›. It also runs on a tap anywhere on the card that isn't already tappable; on the full card, only the title and the house. |
 
@@ -1177,6 +1177,7 @@ The card is in English unless it has a translation for your Home Assistant profi
 
 `translations` changes the text:
 
+- a language shows the card in it, whatever your profile's language, e.g. `translations: nl` or `nl-NL` (without a file of its own, a region falls back to its language). `en` keeps it in English.
 - a URL loads that file instead of the release's, e.g. a translation you're writing, copied to `/config/www/`:
 
   ```yaml
