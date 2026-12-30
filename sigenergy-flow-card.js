@@ -14,13 +14,15 @@
  * limitations under the License.
  */
 
-/* Sigenergy Flow Card v88 — standalone Home Assistant Lovelace custom card */
-const VERSION = 'v88';
+/* Sigenergy Flow Card v91 — standalone Home Assistant Lovelace custom card */
+const VERSION = 'v91';
 
-// The languages in translations/ (see its README.md).
-const TRANSLATIONS = ['fr'];
-const TRANSLATIONS_URL = `https://cdn.jsdelivr.net/gh/jyavenard/sigenergy-flow-card@${VERSION}/translations/`;
+const TRANSLATIONS_CDN = 'https://cdn.jsdelivr.net/gh/jyavenard/sigenergy-flow-card';
 const TRANSLATIONS_KEY = 'sigenergy-flow-card-translations';
+// How long a translation from main, or the lack of one, is kept before it is looked up again.
+const TRANSLATIONS_RECHECK = 24 * 3600e3;
+// The translations option as a language (nl, pt-BR) rather than a file's URL.
+const LANGUAGE_CODE = /^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/i;
 // Marks text for tools/check-translations.js where it isn't passed to _t directly.
 const L = text => text;
 // The card's text goes into its HTML, so a translation with markup is dropped.
@@ -29,20 +31,49 @@ const cleanTable = table => Object.fromEntries(Object.entries(table && typeof ta
 const savedTranslations = () => { try { return JSON.parse(localStorage.getItem(TRANSLATIONS_KEY)) ?? {}; } catch { return {}; } };
 const saveTranslations = saved => { try { localStorage.setItem(TRANSLATIONS_KEY, JSON.stringify(saved)); } catch {} };
 const translationTables = new Map();
-// The table at [url], null when it can't be read; a release's is read from the browser's storage once saved there.
+// The table at [url] (the translations option), null when it can't be read.
 const loadTranslations = url => {
     if (!translationTables.has(url)) translationTables.set(url, (async () => {
-        const release = url.startsWith(TRANSLATIONS_URL), saved = savedTranslations();
-        if (release && saved.url === url) return saved.table;
-        const response = await fetch(url, { cache: release ? 'default' : 'no-cache' });
+        const response = await fetch(url, { cache: 'no-cache' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return cleanTable(await response.json());
+        return { url, table: cleanTable(await response.json()) };
     })().catch(error => {
         console.warn(`sigenergy-flow-card: translations not loaded from ${url}: ${error.message}`);
         translationTables.delete(url);
         return null;
     }));
     return translationTables.get(url);
+};
+// The files that may translate [language], best first: the language, then its base (pt-BR, then pt), each from this
+// version's release, then from main (a translation merged since).
+const translationSources = language => [...new Set([language, language.split('-')[0]])].filter(name => name !== 'en' && !name.startsWith('en-'))
+    .flatMap(name => [VERSION, 'main'].map(ref => `${TRANSLATIONS_CDN}@${ref}/translations/${name}.json`));
+// [language]'s translation, kept in the browser: { url, table }, url null for none. The best file is kept for the
+// version; another, or none, is looked up again after TRANSLATIONS_RECHECK. Null when nothing is known yet.
+const loadLanguage = language => {
+    const key = `language:${language}`;
+    if (!translationTables.has(key)) translationTables.set(key, (async () => {
+        const saved = savedTranslations(), sources = translationSources(language);
+        const known = saved.language === language && saved.version === VERSION && saved.table && typeof saved.table === 'object';
+        if (known && (saved.url === sources[0] || Date.now() - saved.checked < TRANSLATIONS_RECHECK)) return saved;
+        let found = { url: null, table: {} };
+        for (const url of sources) {
+            const response = await fetch(url, { cache: url === sources[0] ? 'default' : 'no-cache' });
+            if (response.status === 404) continue;
+            if (!response.ok) throw new Error(`HTTP ${response.status} from ${url}`);
+            found = { url, table: cleanTable(await response.json()) };
+            break;
+        }
+        found = { language, version: VERSION, checked: Date.now(), ...found };
+        saveTranslations(found);
+        return found;
+    })().catch(error => {
+        console.warn(`sigenergy-flow-card: translations for ${language} not loaded: ${error.message}`);
+        translationTables.delete(key);
+        const saved = savedTranslations();
+        return saved.language === language && saved.version === VERSION && saved.table ? saved : null;
+    }));
+    return translationTables.get(key);
 };
 
 // Scene coordinates: the house photo (1676x557 units) sits between a band above it for the SOLAR and HOME
@@ -812,28 +843,26 @@ class SigenergyFlowCard extends HTMLElement {
     }
     // [one] or [other] by [count] ({n}); a table gives its language's plural forms as [other]#<form>.
     _tn(count, one, other, values) {
-        const all = { n: count, ...values }, form = `${other}#${new Intl.PluralRules(this._hass?.locale?.language).select(count)}`;
+        const all = { n: count, ...values }, form = `${other}#${new Intl.PluralRules(this._language()).select(count)}`;
         const has = key => (this._overrides?.[key] ?? this._strings?.[key]) !== undefined;
         return this._t(has(form) ? form : has(other) || count !== 1 ? other : one, all);
     }
-    // translations as a URL, else the release's file for Home Assistant's language (or its base); null for English.
-    _translationsUrl() {
+    // The card's language: the translations option's, else Home Assistant's.
+    _language() {
         const option = this.config.translations;
-        if (typeof option === 'string') return option;
-        const language = this._hass?.locale?.language ?? this._hass?.language ?? 'en';
-        const file = [language, language.split('-')[0]].find(name => TRANSLATIONS.includes(name));
-        return file ? `${TRANSLATIONS_URL}${file}.json` : null;
+        if (typeof option === 'string' && LANGUAGE_CODE.test(option)) try { return Intl.getCanonicalLocales(option.replace(/_/g, '-'))[0]; } catch {}
+        return this._hass?.locale?.language ?? this._hass?.language ?? 'en';
     }
+    // The translations option's URL, else the card's language.
     _translate() {
-        const url = this._translationsUrl();
-        if (url === this._stringsWanted) return;
-        this._stringsWanted = url;
-        (url ? loadTranslations(url) : Promise.resolve({})).then(table => {
-            if (table === null || this._stringsWanted !== url) return;
-            if (!url || url.startsWith(TRANSLATIONS_URL)) saveTranslations({ url, table });
-            if (url === this._stringsUrl) return;
-            this._strings = table;
-            this._stringsUrl = url;
+        const option = this.config.translations, url = typeof option === 'string' && !LANGUAGE_CODE.test(option) ? option : null;
+        const language = this._language(), wanted = url ?? `language:${language}`;
+        if (wanted === this._stringsWanted) return;
+        this._stringsWanted = wanted;
+        (url ? loadTranslations(url) : loadLanguage(language)).then(found => {
+            if (!found || this._stringsWanted !== wanted || found.url === this._stringsUrl) return;
+            this._strings = found.table;
+            this._stringsUrl = found.url;
             this._build();
             if (this.isConnected) this._startFlowAnimation();
             const hass = this._hass;
@@ -854,8 +883,8 @@ class SigenergyFlowCard extends HTMLElement {
         oneOf('garage', ['auto', 'single', 'double']);
         for (const keys of CARS) {
             const shown = config[keys.shown], car = config[keys.car];
-            if (shown !== undefined && !['auto', true, false].includes(shown) && !/^(binary_sensor|device_tracker)\.[a-z0-9_]+$/.test(shown))
-                throw new Error(`Unknown ${keys.shown} "${shown}". Valid values: auto, true, false, a binary_sensor or a device_tracker entity`);
+            if (shown !== undefined && !['auto', true, false].includes(shown) && !/^(binary_sensor|input_boolean|device_tracker)\.[a-z0-9_]+$/.test(shown))
+                throw new Error(`Unknown ${keys.shown} "${shown}". Valid values: auto, true, false, a binary_sensor, input_boolean or device_tracker entity`);
             for (const key of [keys.image, keys.night])
                 if (config[key] !== undefined && config[key] !== null && typeof config[key] !== 'string') throw new Error(`${key} must be an image URL`);
             if (car !== undefined && car !== null && !/^([a-z0-9-]+|[a-z_]+\.[a-z0-9_]+)$/.test(car))
@@ -864,6 +893,12 @@ class SigenergyFlowCard extends HTMLElement {
         const dateFormat = DATE_FORMAT.exec(config.date_format ?? 'auto');
         if (config.date_format !== undefined && config.date_format !== 'auto' && !(dateFormat && new Set([dateFormat[1][0], dateFormat[3][0], dateFormat[4][0]]).size === 3))
             throw new Error(`Unknown date_format "${config.date_format}". Valid values: auto, or DD, MM and YYYY (or YY) in any order with one separator, e.g. DD/MM/YYYY`);
+        const time = config.time_format;
+        if (time !== undefined && !['auto', '12', '24'].includes(String(time))) {
+            let known = false;
+            try { known = typeof time === 'string' && Intl.DateTimeFormat.supportedLocalesOf(time).length > 0; } catch { }
+            if (!known) throw new Error(`Unknown time_format "${time}". Valid values: auto, 12, 24, or a locale, e.g. en-AU`);
+        }
         const periods = Object.keys(PERIODS).filter(period => this._solo || PERIODS[period] !== 'Last 7 days');
         oneOf('period', periods);
         const entities = config.entities ?? {};
@@ -893,7 +928,7 @@ class SigenergyFlowCard extends HTMLElement {
         if (config.home_entities !== undefined && config.home_entities !== false && config.home_entities !== null && !Array.isArray(config.home_entities)) throw new Error('home_entities must be a list of entities or false');
         const translations = config.translations;
         if (translations !== undefined && translations !== null && typeof translations !== 'string' && (typeof translations !== 'object' || Array.isArray(translations)))
-            throw new Error('translations must be the URL of a translation file or a mapping of English text: translation');
+            throw new Error('translations must be a language (e.g. nl), the URL of a translation file or a mapping of English text: translation');
         this.config = {
             pv_strings: ['PV1', 'PV2', 'PV3', 'PV4'],
             home_entities: [],
@@ -926,6 +961,7 @@ class SigenergyFlowCard extends HTMLElement {
             show_period_picker: true,
             tap_action: null,
             date_format: 'auto',
+            time_format: 'auto',
             ...this.constructor.defaults,
             ...config,
             sigenergy_backend: backend,
@@ -1747,8 +1783,10 @@ class SigenergyFlowCard extends HTMLElement {
             const device = entry.platform === 'sigen' && !found.has(entry.device_id) && this._hass.devices?.[entry.device_id];
             if (!device?.name) continue;
             // A renamed device keeps its own name in the entity IDs it had before.
-            const object = `_${entry.entity_id.slice(entry.entity_id.indexOf('.') + 1)}`, part = slugify(device.name);
-            const shown = [device.name_by_user && slugify(device.name_by_user), part].find(name => name && object.includes(`_${name}_`));
+            const object = `_${entry.entity_id.slice(entry.entity_id.indexOf('.') + 1)}`, part = this._localPart(device);
+            // A PV string's own name can repeat on another inverter.
+            const names = part === slugify(device.name) ? [device.name_by_user && slugify(device.name_by_user), part] : [part];
+            const shown = names.find(name => name && object.includes(`_${name}_`));
             if (!shown) continue;
             found.add(entry.device_id);
             const stem = object.slice(1, object.indexOf(`_${shown}_`) + shown.length + 1);
@@ -1767,7 +1805,7 @@ class SigenergyFlowCard extends HTMLElement {
         for (const entry of Object.values(this._hass.entities)) {
             const device = entry.platform === 'sigen' && entry.translation_key && this._hass.devices?.[entry.device_id];
             if (!device?.name) continue;
-            const entities = keyed[slugify(device.name)] ??= {}, key = `${entry.entity_id.slice(0, entry.entity_id.indexOf('.'))}.${entry.translation_key}`;
+            const entities = keyed[this._localPart(device)] ??= {}, key = `${entry.entity_id.slice(0, entry.entity_id.indexOf('.'))}.${entry.translation_key}`;
             (entities[key] ??= []).push(entry.entity_id);
         }
         for (const entities of Object.values(keyed)) for (const [key, ids] of Object.entries(entities)) {
@@ -1777,6 +1815,13 @@ class SigenergyFlowCard extends HTMLElement {
         }
         this._keyedClash = clash.length ? { ids: clash, live: this._liveSet(clash) } : null;
         return this._keyed = keyed;
+    }
+    // A Sigenergy Local Modbus device's registered name. A PV string's is its inverter's and number (sigen_inverter_pv1):
+    // Sigenergy ESS 2.1.2 can give the device another name (set_pv_string_names).
+    _localPart(device) {
+        const n = device.identifiers?.find(([domain]) => domain === 'sigen')?.[1]?.match(/_pv(\d+)$/)?.[1]
+          , inverter = n && this._hass.devices?.[device.via_device_id];
+        return inverter?.name ? `${slugify(inverter.name)}_pv${n}` : slugify(device.name);
     }
     _liveSet(ids) {
         return ids.filter(id => this._live(id)).join(' ');
@@ -3339,7 +3384,7 @@ class SigenergyFlowCard extends HTMLElement {
         this._updatePv();
         this._updateGrid();
         this._updateHome();
-        this._text('stamp', new Date().toLocaleTimeString([], { timeZone: this._zone }));
+        this._text('stamp', new Date().toLocaleTimeString(...this._timeFormat({ timeZone: this._zone })));
     }
     // The Battery level panel.
     _updateBattery() {
@@ -4326,8 +4371,16 @@ class SigenergyFlowCard extends HTMLElement {
     _loadTotal(loads, t) {
         return loads.reduce((sum, s) => s.breaks?.some(b => b.start < t && t < b.end) ? sum : sum + Math.min(0, this._heldAt(s.points, t) ?? 0), 0);
     }
+    // Times as time_format sets them: 12 or 24 hours, or a locale's way; with auto, as Home Assistant's profile sets
+    // them: 12 or 24 hours, else its language's way (the browser's with System).
+    _timeFormat(options) {
+        const set = String(this.config.time_format), { language, time_format: profile } = this._hass?.locale ?? {};
+        const format = set === 'auto' ? profile : set, own = !['auto', '12', '24'].includes(set);
+        const locale = own ? set : format === 'system' || !language ? [] : language;
+        return [locale, { ...options, ...(format === '12' ? { hourCycle: 'h12' } : format === '24' ? { hourCycle: 'h23' } : {}) }];
+    }
     _clock(t) {
-        return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: this._zone });
+        return new Date(t).toLocaleTimeString(...this._timeFormat({ hour: '2-digit', minute: '2-digit', timeZone: this._zone }));
     }
     // Each hour's energy (kWh) is its average power, placed at the middle of the hour. A missing hour between the first
     // and the last breaks the line. With [night], the hours before the first and after the last are night: nothing.

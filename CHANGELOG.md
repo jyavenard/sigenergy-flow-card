@@ -2,6 +2,37 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v91
+
+- The card speaks Dutch ([#47](https://github.com/jyavenard/sigenergy-flow-card/pull/47)).
+- A new translation no longer waits for a release.
+  - The card takes its language's file from its own release, else from the main branch on GitHub.
+  - A file from main, or the lack of one, is looked up again once a day. A merged translation or a correction shows within a day or so.
+  - The release's own file is kept in the browser until the card's version changes, as before.
+- `translations` takes a language, e.g. `translations: nl`, to show the card in it whatever your profile's language. `en` keeps it in English.
+  - `NL`, `nl-nl` and `nl_NL` work too. A region without a file of its own falls back to its language.
+
+## v90
+
+- `car_shown` and `car_shown_2` accept an `input_boolean` helper.
+- The README's garage automation shows each car in the right bay.
+  - It used one car tracker per bay. Once the cars swapped chargers, a bay followed the other car's tracker. A car far from home could show in one bay while the car charging in the other was hidden.
+  - The automation now reads both cars' trackers. It writes each bay's car into a text helper and whether a car is there into a toggle helper, which `car_shown` reads.
+  - A car connected to a charger shows at that charger, plugged in. A car that's home and not connected parks in its own bay, or in the free one.
+  - Update yours from the README: two toggle helpers, the new YAML, and `car_shown`/`car_shown_2` pointing at the toggles.
+- The card finds PV strings that Sigenergy ESS 2.1.2 has renamed, e.g. with names from the mySigen app.
+  - Once Home Assistant recreated their entity IDs from the new names (`sensor.ne_power`), the PV Strings dialog showed no string.
+  - Each string is found through its inverter and number, so strings with the same name on two inverters stay apart.
+
+## v89
+
+- The card speaks German ([#46](https://github.com/jyavenard/sigenergy-flow-card/pull/46)).
+- Times follow your Home Assistant profile's **Time format**: 12 or 24 hours, else your language's way. They followed the browser's locale.
+  - This covers the update time, sunrise and sunset, the chart tip and the missing-data notes.
+  - A profile set to System keeps the browser's format.
+  - Home Assistant has no Australian English. With the profile in English, times read "2:30 PM", unless its Time format is System.
+- New option `time_format`: `12`, `24`, or a locale such as `en-AU`, for the card's times. `auto`, the default, follows the profile.
+
 ## v88
 
 - The card speaks French. Its text follows the language of your Home Assistant profile.

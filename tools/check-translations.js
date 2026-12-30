@@ -2,7 +2,7 @@
 // Collects the card's English text (each t('…'), this._t('…'), L('…') and this._tn(n, '…', '…')) into
 // translations/en.json, and checks every other translations/<language>.json against it: missing and unknown keys,
 // placeholders that differ from the English ones, and characters the card refuses (< > " &). It also checks that
-// TRANSLATIONS lists exactly the files in translations/ and that VERSION matches the version on the card's banner.
+// VERSION matches the version on the card's banner.
 // It warns when a text is likely too wide for its place on the house photo, the Sankey, the tiles, the sun times or the
 // range picker, on the desktop or the phone layout (see SLOTS).
 //
@@ -59,7 +59,7 @@ const SLOTS = [
         t('{energy} consumed', { energy: '1,234.5\u00A0kWh' }), `${t('Lifetime')} ↓\u00A01,234.5\u00A0kWh`] },
     { where: 'Sankey node', font: [11, 11], bold: true, room: [112, 66], text: t => ['SOLAR', 'BATTERY', 'EVDC', 'GRID', 'LOAD', 'EVAC'].map(name => t(name)) },
     { where: 'tile label', font: [11, 11], room: [82, 128], lines: [2, 2], text: t => ['Solar produced', 'Grid imported', 'Grid exported', 'Battery charged', 'Battery discharged', 'Solar forecast'].map(label => t(label)) },
-    { where: 'sun times', font: [12, 12], room: [438, 131], text: t => [t('Sunrise {time}', { time: '06:10 am' }), t('Sunset {time}', { time: '07:12 pm' })] },
+    { where: 'sun times', font: [12, 12], room: [438, 131], text: (t, clock) => [t('Sunrise {time}', { time: clock(6, 10) }), t('Sunset {time}', { time: clock(19, 12) })] },
     { where: 'range picker', font: [14, 14], room: [null, 128], text: t => ['Day', 'Last 7 days', 'Week', 'Month', 'Year', 'Lifetime'].map(range => t(range)) },
 ];
 // Arial's advance widths, at 100 px, regular and bold, for GLYPHS' characters.
@@ -86,8 +86,9 @@ const overflow = (text, { size, bold, spacing, room, lines }) => {
 };
 const fill = (text, values) => values ? text.replace(/\{(\w+)\}/g, (field, name) => name in values ? values[name] : field) : text;
 const translator = table => (key, values) => fill(table?.[key] ?? english.get(key)?.value ?? key, values);
-// Each text of [table] (English when null) that is likely too wide, for the layouts asked for.
-const tooWide = (table, layouts) => {
+// Each text of [table] (English when null) that is likely too wide, for the layouts asked for. Times are in [lang]'s format.
+const tooWide = (table, layouts, lang = 'en') => {
+    const clock = (h, m) => new Date(Date.UTC(2026, 9, 19, h, m)).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
     const found = [];
     for (const layout of layouts) {
         const at = LAYOUTS.indexOf(layout);
@@ -95,7 +96,7 @@ const tooWide = (table, layouts) => {
             const room = slot.room[at];
             if (room === null) continue;
             const fit = { size: slot.font[at], bold: !!slot.bold, spacing: slot.spacing ?? 0, room, lines: slot.lines?.[at] ?? 1 };
-            slot.text(translator(table)).forEach((text, i) => {
+            slot.text(translator(table), clock).forEach((text, i) => {
                 const why = overflow(text, fit);
                 if (why) found.push({ layout, where: slot.where, text, why, key: `${layout}:${slot.where}:${i}` });
             });
@@ -113,17 +114,10 @@ for (const [key, { value, line }] of english) {
 
 const banner = /Sigenergy Flow Card (v[\w.-]+)/.exec(SRC)?.[1], version = /const VERSION = '([^']+)'/.exec(SRC)?.[1];
 if (banner !== version) errors.push(`VERSION is ${version}, the banner says ${banner}`);
-const listed = /const TRANSLATIONS = \[([^\]]*)\]/.exec(SRC);
-const languages = listed ? [...listed[1].matchAll(/'([^']+)'/g)].map(m => m[1]) : null;
-if (!languages) errors.push('The card no longer has const TRANSLATIONS = [...]');
 
 fs.mkdirSync(DIR, { recursive: true });
 fs.writeFileSync(path.join(DIR, 'en.json'), `${JSON.stringify(Object.fromEntries([...english].map(([key, { value }]) => [key, value])), null, 2)}\n`);
 const files = fs.readdirSync(DIR).filter(f => f.endsWith('.json') && f !== 'en.json').map(f => f.slice(0, -5)).sort();
-if (languages) {
-    for (const lang of files) if (!languages.includes(lang)) errors.push(`translations/${lang}.json isn't in TRANSLATIONS`);
-    for (const lang of languages) if (!files.includes(lang)) errors.push(`TRANSLATIONS lists ${lang}, which has no translations/${lang}.json`);
-}
 
 const summary = [], warnings = [];
 const asked = process.argv[process.argv.indexOf('--layout') + 1], layouts = process.argv.includes('--layout') ? [asked] : LAYOUTS;
@@ -153,7 +147,7 @@ for (const lang of files) {
     }
     summary.push(`${lang}: ${done} of ${done + missing} translated`);
     const inEnglish = new Set(tooWide(null, layouts).map(w => w.key));
-    for (const w of tooWide(table, layouts)) warnings.push(`${where}, ${w.layout}: ${w.where} "${w.text}" ${w.why}${inEnglish.has(w.key) ? ' (English too)' : ''}`);
+    for (const w of tooWide(table, layouts, lang)) warnings.push(`${where}, ${w.layout}: ${w.where} "${w.text}" ${w.why}${inEnglish.has(w.key) ? ' (English too)' : ''}`);
 }
 
 if (process.argv.includes('--dynamic')) {
