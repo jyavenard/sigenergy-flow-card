@@ -1005,6 +1005,7 @@ class SigenergyFlowCard extends HTMLElement {
         if (hass.entities !== previous?.entities || hass.devices !== previous?.devices || reload) {
             this._modulesFound = this._acFound = this._invFound = this._stems = this._keyed = this._keyedClash = this._defaultIds = null;
             this._pvPatterns();
+            if (this.root) this._pvLabels();
         }
         if (!this.root)
             return;
@@ -1277,11 +1278,7 @@ class SigenergyFlowCard extends HTMLElement {
     </ha-card><div class="note" id="gapNote" role="status" hidden></div>${dialogIds.map(id => dialogs[id]).join('')}`;
         this.root = this.shadowRoot;
         this._id('heading').textContent = ['title', 'name'].map(key => this._given.has(key) ? this.config[key] : this.config[key] && t(this.config[key])).filter(Boolean).join(' · ');
-        // The PV string names come from the card config, so they go in as text rather than through the template.
-        if (this._id('pvDialog')) this._pv.forEach(({ name }, i) => {
-            this._id(`pvRow${i}`).querySelector('th').append(String(name));
-            this._id(`pvLegend${i}`).append(String(name));
-        });
+        this._pvLabels();
         this._sceneFile = null;
         // An image that doesn't load (a misspelt or removed car, or GitHub out of reach) is left out: a car leaves the
         // built-in one, the double garage the single one.
@@ -1844,10 +1841,39 @@ class SigenergyFlowCard extends HTMLElement {
     _defaults(key) {
         return (this._defaultIds ??= {})[key] ??= (this._backend.entities[key] ?? []).map(id => this._localId(id));
     }
-    // The pv_strings given by name read the backend's pattern.
+    // The pv_strings given by name read the backend's pattern. Without pv_strings, they take their devices' names.
     _pvPatterns() {
+        const named = this._given?.has('pv_strings');
         this._pv?.forEach((pv, i) => {
-            if (pv.pattern) for (const key of PV_KEYS) pv[key] = this._localId(this._backend.pvString(i + 1, key));
+            if (!pv.pattern) return;
+            for (const key of PV_KEYS) pv[key] = this._localId(this._backend.pvString(i + 1, key));
+            if (!named) pv.name = this._pvDeviceName(i) ?? `PV${i + 1}`;
+        });
+    }
+    // A PV string's name in Sigenergy ESS's device registry, unless it is the default "<inverter> PV<n>": the user's
+    // own, else the one set by sigen.set_pv_string_names ("<inverter> PV <name>", or the name alone in 2.1.2). With
+    // several inverters, only a name all of them give.
+    _pvDeviceName(i) {
+        if (!this._hass?.entities || this._backend !== BACKENDS.sigenergy_local_modbus) return null;
+        const inverters = this._inverters(), n = i + 1;
+        const ids = inverters.length > 1 ? inverters.map(inverter => inverter.strings[i]) : [this._pv[i].power];
+        const names = ids.filter(id => this._has(id)).map(id => {
+            const device = this._hass.devices?.[this._hass.entities[id]?.device_id];
+            if (!device?.identifiers?.some(([domain, key]) => domain === 'sigen' && key.endsWith(`_pv${n}`))) return null;
+            if (device.name_by_user) return device.name_by_user;
+            const inverter = this._hass.devices[device.via_device_id]?.name;
+            if (!inverter || !device.name || device.name === `${inverter} PV${n}`) return null;
+            return device.name.startsWith(`${inverter} PV `) ? device.name.slice(inverter.length + 4) : device.name;
+        });
+        return names.length && names.every(name => name && name === names[0]) ? names[0] : null;
+    }
+    // The PV string names go in as text: they come from the card config or the device registry.
+    _pvLabels() {
+        if (this._id('pvDialog')) this._pv.forEach(({ name }, i) => {
+            for (const el of [this._id(`pvRow${i}`).querySelector('th'), this._id(`pvLegend${i}`)]) {
+                const text = el.lastChild?.nodeType === Node.TEXT_NODE ? el.lastChild : el.appendChild(document.createTextNode(''));
+                text.data = String(name);
+            }
         });
     }
     // The second Sigenergy AC charger's [part] entity (power, state or total_energy_consumed): the lowest-numbered one

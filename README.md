@@ -261,7 +261,7 @@ All options are optional.
 | `entities` | Sigenergy entities | Replaces the entities the card reads, for other inverter brands or integrations. See [Custom entities](#custom-entities). |
 | `battery_present` | `true` | `false` for a system without a battery: everything battery-related is hidden. |
 | `battery_power_invert` | `false` | `true` if your battery power sensor is positive while **discharging**. The card expects positive while charging. |
-| `pv_strings` | `[PV1, PV2, PV3, PV4]` | The PV strings' names, in order, or objects with their own entities (see [PV strings](#pv-strings)). |
+| `pv_strings` | `[PV1, PV2, PV3, PV4]` | The PV strings' names, in order, or objects with their own entities (see [PV strings](#pv-strings)). Without it, Sigenergy ESS's device names. |
 | `home_entities` | Energy dashboard devices | The power entities listed when tapping **HOME**. `false` turns the list off (see [Home power usage](#home-power-usage)). |
 | `ac_charger_soc` | none | A car's battery level, shown under the AC charger. |
 | `ac_charger_range` | none | That car's range, shown with its battery level. |
@@ -369,6 +369,7 @@ tap_action:
 Tapping **SOLAR** shows each string's voltage, current, power and energy, with a chart of today.
 
 - `pv_strings` names the strings, in order. The card finds their entities by itself.
+- Without `pv_strings`, a string takes its device's name in Sigenergy ESS: the one you gave it, or the one set by `sigen.set_pv_string_names`. Else it shows as PV1, PV2…
 - A string without entities is hidden, so the default four names suit 2, 3 or 4 strings.
 - A **Third-party PV** row shows when a third-party inverter reports power or energy.
 - The **Total** row is the system's solar. The integration counts each string's lifetime energy itself, so the strings may not add up to it.
