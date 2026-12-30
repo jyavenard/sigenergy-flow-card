@@ -2138,10 +2138,10 @@ class SigenergyFlowCard extends HTMLElement {
         return flows ? { ac: r.ac, pv: r.pv ?? 0, bat: r.bat, dc: r.dc, ...this._efficiencies(flows) } : null;
     }
     // The inverter's flows, AC power, battery and DC charger by [size] from [start] to [end], from recorded states each
-    // held until the next.
+    // held until the next. No flow is counted while an entity it needs is unavailable.
     _inverterBuckets(data, ids, start, end, size) {
-        const points = new Map(this._series(data, ids).map((p, i) => [ids[i], p])), at = new Map(ids.map(id => [id, -1]));
-        const read = id => { const i = at.get(id) ?? -1; return i < 0 ? null : points.get(id)[i].v * this._factor(id); };
+        const points = new Map(this._series(data, ids, true).map((p, i) => [ids[i], p])), at = new Map(ids.map(id => [id, -1]));
+        const read = id => { const i = at.get(id) ?? -1, v = i < 0 ? null : points.get(id)[i].v; return v === null ? null : v * this._factor(id); };
         const times = [...new Set([...points.values()].flatMap(p => p.map(q => q.t)))].filter(t => t < end).sort((a, b) => a - b);
         const buckets = [], origin = Math.floor(start / size) * size, set = this._inverterIds();
         times.forEach((t, k) => {
@@ -4152,12 +4152,13 @@ class SigenergyFlowCard extends HTMLElement {
         }
         return points[lo].v;
     }
-    _series(data, ids) {
+    // Each id's recorded points. With [breaks], a state that isn't a number is kept as a null value.
+    _series(data, ids, breaks = false) {
         const rows = new Map((data || []).filter(a => a?.length).map(a => [a[0].entity_id, a]));
-        return ids.map(id => (rows.get(id) || []).map(s => ({
-            t: Date.parse(s.last_changed || s.last_updated),
-            v: Number(s.state)
-        })).filter(p => Number.isFinite(p.t) && Number.isFinite(p.v)));
+        return ids.map(id => (rows.get(id) || []).map(s => {
+            const v = Number(s.state);
+            return { t: Date.parse(s.last_changed || s.last_updated), v: Number.isFinite(v) || !breaks ? v : null };
+        }).filter(p => Number.isFinite(p.t) && (p.v === null || Number.isFinite(p.v))));
     }
     _renderChart(data, specs, start, past = null, socId = null) {
         const notes = {
