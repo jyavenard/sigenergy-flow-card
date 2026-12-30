@@ -768,6 +768,7 @@ The card shows in your Home Assistant profile's language when it has a translati
 - French
 - German
 - Dutch
+- Spanish
 
 Translations are welcome: see [`translations/`](translations/README.md).
 
