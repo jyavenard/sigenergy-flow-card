@@ -2,6 +2,18 @@
 
 Each release is tagged `vN` on GitHub; HACS offers the newest release as the update.
 
+## v92
+
+- The card speaks Spanish ([#48](https://github.com/jyavenard/sigenergy-flow-card/pull/48)).
+- German shows "Insgesamt" for Lifetime ([#49](https://github.com/jyavenard/sigenergy-flow-card/pull/49)).
+- Without `pv_strings`, the PV strings take their names from Sigenergy ESS's devices.
+  - A name you gave the device shows as is.
+  - So does a name set by `sigen.set_pv_string_names`, e.g. from the mySigen app.
+  - A string keeps PV1, PV2… while its device has its default name.
+  - With several inverters, a string takes a name only when every inverter gives it the same one.
+- The SigenStor dialog's inverter chart leaves a gap while a reading is unavailable.
+  - It kept the last reading. While the AC or battery power was unavailable, all the solar showed as loss, at 0% efficiency.
+
 ## v91
 
 - The card speaks Dutch ([#47](https://github.com/jyavenard/sigenergy-flow-card/pull/47)).
