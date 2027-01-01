@@ -1841,18 +1841,27 @@ class SigenergyFlowCard extends HTMLElement {
     _defaults(key) {
         return (this._defaultIds ??= {})[key] ??= (this._backend.entities[key] ?? []).map(id => this._localId(id));
     }
-    // The pv_strings given by name read the backend's pattern. Without pv_strings, they take their devices' names.
+    // The pv_strings given by name read the backend's pattern.
     _pvPatterns() {
-        const named = this._given?.has('pv_strings');
         this._pv?.forEach((pv, i) => {
-            if (!pv.pattern) return;
-            for (const key of PV_KEYS) pv[key] = this._localId(this._backend.pvString(i + 1, key));
-            if (!named) pv.name = this._pvDeviceName(i) ?? `PV${i + 1}`;
+            if (pv.pattern) for (const key of PV_KEYS) pv[key] = this._localId(this._backend.pvString(i + 1, key));
         });
+        this._pvNames();
     }
-    // A PV string's name in Sigenergy ESS's device registry, unless it is the default "<inverter> PV<n>": the user's
-    // own, else the one set by sigen.set_pv_string_names ("<inverter> PV <name>", or the name alone in 2.1.2). With
-    // several inverters, only a name all of them give.
+    // Without pv_strings, the strings found by pattern take their Sigenergy ESS names. True when one changed.
+    _pvNames() {
+        if (this._given?.has('pv_strings')) return false;
+        let changed = false;
+        this._pv?.forEach((pv, i) => {
+            const name = pv.pattern ? this._pvDeviceName(i) ?? `PV${i + 1}` : pv.name;
+            changed ||= name !== pv.name;
+            pv.name = name;
+        });
+        return changed;
+    }
+    // A PV string's name in Sigenergy ESS, unless it is the default "<inverter> PV<n>": the user's own device name, else
+    // the one set by sigen.set_pv_string_names (its entities' pv_string_name since 2.1.3, else from the device name:
+    // "<inverter> PV <name>", or the name alone in 2.1.2). With several inverters, only a name all of them give.
     _pvDeviceName(i) {
         if (!this._hass?.entities || this._backend !== BACKENDS.sigenergy_local_modbus) return null;
         const inverters = this._inverters(), n = i + 1;
@@ -1861,6 +1870,8 @@ class SigenergyFlowCard extends HTMLElement {
             const device = this._hass.devices?.[this._hass.entities[id]?.device_id];
             if (!device?.identifiers?.some(([domain, key]) => domain === 'sigen' && key.endsWith(`_pv${n}`))) return null;
             if (device.name_by_user) return device.name_by_user;
+            const supplied = this._hass.states[id]?.attributes?.pv_string_name;
+            if (typeof supplied === 'string' && supplied.trim()) return supplied.trim();
             const inverter = this._hass.devices[device.via_device_id]?.name;
             if (!inverter || !device.name || device.name === `${inverter} PV${n}`) return null;
             return device.name.startsWith(`${inverter} PV `) ? device.name.slice(inverter.length + 4) : device.name;
@@ -2286,6 +2297,8 @@ class SigenergyFlowCard extends HTMLElement {
     }
     _updatePv() {
         if (!this._hass || !this._id('pvDialog')?.open) return;
+        // pv_string_name can come after the device's new name.
+        if (this._pvNames()) this._pvLabels();
         const digits = { voltage: 1, current: 2, power: 2, daily_energy: 2, accumulated_energy: 2 };
         const sums = { power: null, daily_energy: null, accumulated_energy: null };
         this._pv.forEach((_, i) => {
